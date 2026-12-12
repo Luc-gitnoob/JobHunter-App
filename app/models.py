@@ -119,12 +119,12 @@ class Job(Base):
     __tablename__ = "jobs"
 
     id = Column(Integer, primary_key=True)
-    external_id = Column(String(255), index=True, nullable=False)
+    external_id = Column(String(500), index=True, nullable=False)
     source = Column(String(64), nullable=False)
     company_name = Column(String(255), index=True, nullable=False)
-    title = Column(String(500), nullable=False)
-    location = Column(String(255), default="")
-    apply_url = Column(String(1500), nullable=False)
+    title = Column(Text, nullable=False)
+    location = Column(Text, default="")
+    apply_url = Column(Text, nullable=False)
     description = Column(Text, default="")
     discovered_at = Column(DateTime(timezone=True), default=utcnow)
 

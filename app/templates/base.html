@@ -1,27 +1,49 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <nav class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
-    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-      <a href="/dashboard" class="font-bold text-lg tracking-tight text-indigo-400">{{ app_name }}</a>
+<body class="bg-neutral-950 text-neutral-100 min-h-screen antialiased">
+  <nav class="border-b border-neutral-800 bg-neutral-950/90 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-4">
+      <a href="/dashboard" class="font-semibold text-base tracking-tight text-white">{{ app_name }}</a>
       {% if user %}
-      <div class="flex items-center gap-4 text-sm">
-        <a href="/dashboard" class="text-slate-300 hover:text-white">Dashboard</a>
-        <a href="/consult" class="text-slate-300 hover:text-white">AI Consultation</a>
-        <a href="/setup" class="text-slate-300 hover:text-white">Setup &amp; Modules</a>
+      <div class="flex items-center gap-5 text-sm">
+        <a href="/setup" class="text-neutral-400 hover:text-white transition {% if step == 1 %}text-white font-medium{% endif %}">1. Setup</a>
+        <a href="/consult" class="text-neutral-400 hover:text-white transition {% if step == 2 %}text-white font-medium{% endif %}">2. Consult</a>
+        <a href="/dashboard" class="text-neutral-400 hover:text-white transition {% if step == 3 %}text-white font-medium{% endif %}">3. Dashboard</a>
         <form action="/logout" method="post" class="inline">
-          <button class="text-slate-400 hover:text-rose-300">Log out</button>
+          <button class="text-neutral-500 hover:text-rose-400 transition">Log out</button>
         </form>
       </div>
       {% endif %}
     </div>
   </nav>
+
+  {% if user and step is defined %}
+  <div class="border-b border-neutral-900 bg-neutral-950">
+    <div class="max-w-5xl mx-auto px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+      <a href="/setup" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full transition {% if step == 1 %}bg-neutral-800 text-white font-medium{% else %}hover:text-neutral-300{% endif %}">
+        <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] {% if step == 1 %}bg-white text-black{% else %}bg-neutral-800 text-neutral-400{% endif %}">1</span>
+        Setup &amp; Keys
+      </a>
+      <span class="text-neutral-700">→</span>
+      <a href="/consult" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full transition {% if step == 2 %}bg-neutral-800 text-white font-medium{% else %}hover:text-neutral-300{% endif %}">
+        <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] {% if step == 2 %}bg-white text-black{% else %}bg-neutral-800 text-neutral-400{% endif %}">2</span>
+        AI Consultation
+      </a>
+      <span class="text-neutral-700">→</span>
+      <a href="/dashboard" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full transition {% if step == 3 %}bg-neutral-800 text-white font-medium{% else %}hover:text-neutral-300{% endif %}">
+        <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] {% if step == 3 %}bg-white text-black{% else %}bg-neutral-800 text-neutral-400{% endif %}">3</span>
+        Runner &amp; Matches
+      </a>
+    </div>
+  </div>
+  {% endif %}
+
   <main class="max-w-5xl mx-auto px-4 py-8">
     {% block content %}{% endblock %}
   </main>

@@ -186,7 +186,10 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
             "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
             "has_telegram": bool(user.integrations and user.integrations.telegram_bot_token_enc),
             "has_smtp": bool(user.integrations and user.integrations.smtp_app_password_enc),
+            "has_resume": bool(user.profile and user.profile.resume_text),
+            "onboarding_completed": bool(user.profile and user.profile.onboarding_completed),
             "saved": request.query_params.get("saved") == "1",
+            "step": 1,
         },
     )
 
@@ -416,6 +419,9 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
             "profile": user.profile,
             "matches": matches,
             "events": events,
+            "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
+            "onboarding_completed": bool(user.profile and user.profile.onboarding_completed),
+            "step": 3 if (user.profile and user.profile.onboarding_completed) else 1,
         },
     )
 
@@ -441,6 +447,8 @@ def consult_page(request: Request, db: Session = Depends(get_db)):
             "history": prof.consultation_history or [],
             "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
             "has_resume": bool(prof.resume_text),
+            "onboarding_completed": bool(prof.onboarding_completed),
+            "step": 2,
         },
     )
 
@@ -562,10 +570,22 @@ def cron_run(
             (row[0], row[1]) for row in db.query(Job.source, Job.external_id).all()
         }
         for item in scraped:
-            key = (item["source"], item["external_id"])
+            ext_id = str(item.get("external_id") or "")[:500]
+            src = str(item.get("source") or "")[:64]
+            key = (src, ext_id)
             if key in existing_keys:
                 continue
-            db.add(Job(**item))
+            db.add(
+                Job(
+                    external_id=ext_id,
+                    source=src,
+                    company_name=str(item.get("company_name") or "")[:255],
+                    title=str(item.get("title") or ""),
+                    location=str(item.get("location") or ""),
+                    apply_url=str(item.get("apply_url") or ""),
+                    description=str(item.get("description") or ""),
+                )
+            )
             existing_keys.add(key)
             new_jobs_ingested += 1
         db.commit()

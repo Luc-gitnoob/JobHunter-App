@@ -4,64 +4,88 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h1 class="text-2xl font-bold">Hi, {{ user.full_name }}</h1>
-      <p class="text-slate-400 text-sm">Your personal job matches &amp; outreach tracker.</p>
+      <h1 class="text-2xl font-semibold text-white">Hi, {{ user.full_name }}</h1>
+      <p class="text-neutral-400 text-sm">Your personal job matches &amp; outreach tracker.</p>
     </div>
-    <a href="/setup" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-medium">Setup &amp; Modules</a>
+    {% if onboarding_completed %}
+    <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Download Runner (.zip)</a>
+    {% elif not has_gemini %}
+    <a href="/setup" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Step 1: Setup &amp; Keys →</a>
+    {% else %}
+    <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Step 2: Complete AI Consultation →</a>
+    {% endif %}
   </div>
 
+  {% if not onboarding_completed %}
+  <div class="rounded-2xl bg-neutral-900 border border-neutral-800 p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="text-xs uppercase tracking-wider text-neutral-500 font-medium">Finish Setup</div>
+      <div class="text-sm text-neutral-200 mt-1">
+        {% if not has_gemini %}
+        Start with <strong>Step 1 (Setup &amp; Keys)</strong> to connect your free Gemini API key, then complete the AI Consultation to unlock your runner.
+        {% else %}
+        Complete <strong>Step 2 (AI Consultation)</strong> so we know your target roles, skills, and dealbreakers. This unlocks your local runner download.
+        {% endif %}
+      </div>
+    </div>
+    <a href="{% if not has_gemini %}/setup{% else %}/consult{% endif %}" class="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-medium transition">
+      {% if not has_gemini %}Go to Setup →{% else %}Start AI Consultation →{% endif %}
+    </a>
+  </div>
+  {% endif %}
+
   <div class="grid sm:grid-cols-3 gap-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="text-xs text-slate-400">Queued Matches</div>
-      <div class="text-2xl font-bold mt-1">{{ matches | length }}</div>
+    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+      <div class="text-xs text-neutral-400">Queued Matches</div>
+      <div class="text-2xl font-semibold text-white mt-1">{{ matches | length }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="text-xs text-slate-400">Outreach Logged</div>
-      <div class="text-2xl font-bold mt-1">{{ events | length }}</div>
+    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+      <div class="text-xs text-neutral-400">Outreach Logged</div>
+      <div class="text-2xl font-semibold text-white mt-1">{{ events | length }}</div>
     </div>
-    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-      <div class="text-xs text-slate-400">Auto-LinkedIn</div>
-      <div class="text-sm font-semibold mt-2 {% if profile.enable_linkedin_outreach %}text-emerald-400{% else %}text-slate-400{% endif %}">
-        {% if profile.enable_linkedin_outreach %}Enabled (download runner in Setup){% else %}Disabled{% endif %}
+    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+      <div class="text-xs text-neutral-400">Auto-LinkedIn</div>
+      <div class="text-sm font-medium mt-2 {% if onboarding_completed and profile.enable_linkedin_outreach %}text-emerald-400{% else %}text-neutral-400{% endif %}">
+        {% if not profile.enable_linkedin_outreach %}Disabled{% elif onboarding_completed %}Ready — download runner above{% else %}Locked until Consultation{% endif %}
       </div>
     </div>
   </div>
 
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-    <h2 class="font-semibold mb-3">Matched Jobs</h2>
+  <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6">
+    <h2 class="font-semibold text-white mb-3">Matched Jobs</h2>
     {% if matches %}
-      <div class="divide-y divide-slate-800">
+      <div class="divide-y divide-neutral-800">
         {% for m in matches %}
         <div class="py-3 flex items-center justify-between gap-4 text-sm">
           <div>
-            <div class="font-medium">{{ m.job.title }}</div>
-            <div class="text-xs text-slate-400">{{ m.job.company_name }} • {{ m.job.location }}</div>
+            <div class="font-medium text-neutral-100">{{ m.job.title }}</div>
+            <div class="text-xs text-neutral-400">{{ m.job.company_name }} • {{ m.job.location }}</div>
           </div>
-          <div class="flex items-center gap-3">
-            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs">{{ "%.0f"|format(m.match_score) }}/100</span>
-            <a href="{{ m.job.apply_url }}" target="_blank" class="text-xs text-indigo-400 hover:underline">Open →</a>
+          <div class="flex items-center gap-3 shrink-0">
+            <span class="px-2 py-0.5 rounded bg-neutral-800 text-neutral-200 text-xs">{{ "%.0f"|format(m.match_score) }}/100</span>
+            <a href="{{ m.job.apply_url }}" target="_blank" class="text-xs text-neutral-300 hover:text-white underline underline-offset-2">Open →</a>
           </div>
         </div>
         {% endfor %}
       </div>
     {% else %}
-      <p class="text-sm text-slate-400">No matched jobs yet. Next step: wire in the shared ATS scraper and AI Consultation chat!</p>
+      <p class="text-sm text-neutral-400">No matched jobs yet. Once your profile is complete, new daily matches will show up here automatically.</p>
     {% endif %}
   </section>
 
-  <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-    <h2 class="font-semibold mb-3">Recent Outreach Activity</h2>
+  <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6">
+    <h2 class="font-semibold text-white mb-3">Recent Outreach Activity</h2>
     {% if events %}
-      <div class="divide-y divide-slate-800 text-sm">
+      <div class="divide-y divide-neutral-800 text-sm">
         {% for e in events %}
         <div class="py-2 flex items-center justify-between gap-4">
-          <span><strong>{{ e.company_name }}</strong> — {{ e.target_name }} <span class="text-slate-400 text-xs">({{ e.action_type }})</span></span>
-          <span class="text-xs text-slate-400">{{ e.status }}</span>
+          <span class="text-neutral-200"><strong>{{ e.company_name }}</strong> — {{ e.target_name }} <span class="text-neutral-500 text-xs">({{ e.action_type }})</span></span>
+          <span class="text-xs text-neutral-400">{{ e.status }}</span>
         </div>
         {% endfor %}
       </div>
     {% else %}
-      <p class="text-sm text-slate-400">No outreach logged yet.</p>
+      <p class="text-sm text-neutral-400">No outreach logged yet.</p>
     {% endif %}
   </section>
 </div>
