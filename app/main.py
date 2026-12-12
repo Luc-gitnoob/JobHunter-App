@@ -6,14 +6,16 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.config import APP_NAME, INVITE_CODE, SECRET_KEY
+from app.config import APP_NAME, CRON_SECRET, INVITE_CODE, SECRET_KEY, UPLOADS_DIR
+from app.consult import extract_resume_text, run_consultation_turn
+from core.pipeline.scorer import score_job_for_user
 from app.models import (
     Job,
     LinkedInConnection,
@@ -296,6 +298,174 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
             "events": events,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# AI Consultation Chat + Optional Resume PDF Upload
+# ---------------------------------------------------------------------------
+
+
+@app.get("/consult", response_class=HTMLResponse)
+def consult_page(request: Request, db: Session = Depends(get_db)):
+    user = _get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    prof = user.profile
+    return templates.TemplateResponse(
+        request,
+        "consult.html",
+        {
+            "app_name": APP_NAME,
+            "user": user,
+            "profile": prof,
+            "history": prof.consultation_history or [],
+            "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
+            "has_resume": bool(prof.resume_text),
+        },
+    )
+
+
+@app.post("/api/consult/upload-resume")
+async def consult_upload_resume(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    user = _require_user(request, db)
+    if not (file.filename or "").lower().endswith(".pdf"):
+        return JSONResponse({"ok": False, "error": "Please upload a PDF file."}, status_code=400)
+    dest = UPLOADS_DIR / f"user_{user.id}_resume.pdf"
+    content = await file.read()
+    dest.write_bytes(content)
+    try:
+        text = extract_resume_text(str(dest))
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"Could not read PDF: {e}"}, status_code=400)
+    user.profile.resume_pdf_path = str(dest)
+    user.profile.resume_text = text
+    db.commit()
+    return {"ok": True, "chars": len(text)}
+
+
+class ConsultMessage(BaseModel):
+    message: str
+
+
+@app.post("/api/consult/chat")
+def consult_chat(body: ConsultMessage, request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    api_key = decrypt_secret(user.integrations.gemini_api_key_enc)
+    if not api_key:
+        return JSONResponse({"ok": False, "error": "Please add your Gemini API key in Setup first."}, status_code=400)
+
+    prof = user.profile
+    history = list(prof.consultation_history or [])
+    result = run_consultation_turn(
+        api_key=api_key,
+        history=history,
+        user_message=body.message.strip(),
+        resume_text=prof.resume_text or "",
+    )
+
+    history.append({"role": "user", "content": body.message.strip()})
+    history.append({"role": "assistant", "content": result.get("reply", "")})
+    prof.consultation_history = history[-30:]
+
+    ext = result.get("extracted_profile") or {}
+    for field in (
+        "current_role",
+        "current_company",
+        "career_start_date",
+        "degree",
+        "outreach_intro",
+        "min_compensation",
+    ):
+        if ext.get(field):
+            setattr(prof, field, str(ext[field]))
+    for list_field in (
+        "core_skills",
+        "highlights",
+        "target_roles",
+        "target_locations",
+        "preferred_company_types",
+        "dealbreakers",
+    ):
+        if ext.get(list_field):
+            setattr(prof, list_field, list(ext[list_field]))
+    if ext.get("max_yoe") is not None:
+        try:
+            prof.max_yoe = float(ext["max_yoe"])
+        except Exception:
+            pass
+    if result.get("ready_to_save"):
+        prof.onboarding_completed = True
+
+    db.commit()
+    return {
+        "ok": True,
+        "reply": result.get("reply", ""),
+        "ready_to_save": bool(result.get("ready_to_save")),
+        "model_used": result.get("model_used", ""),
+        "profile": {
+            "current_role": prof.current_role,
+            "current_company": prof.current_company,
+            "career_start_date": prof.career_start_date,
+            "max_yoe": prof.max_yoe,
+            "min_compensation": prof.min_compensation,
+            "target_roles": prof.target_roles,
+            "target_locations": prof.target_locations,
+            "core_skills": prof.core_skills,
+            "dealbreakers": prof.dealbreakers,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Daily Scheduled Run Endpoint (hit once daily at 9 AM by cron-job.org / GH Actions)
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/cron/run")
+def cron_run(
+    x_cron_secret: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    if not CRON_SECRET or x_cron_secret != CRON_SECRET:
+        raise HTTPException(status_code=403, detail="Invalid or missing X-Cron-Secret")
+
+    recent_jobs = db.query(Job).order_by(Job.discovered_at.desc()).limit(100).all()
+    users = db.query(User).all()
+    matched_count = 0
+
+    for u in users:
+        prof = u.profile
+        if not prof or not prof.enable_discovery:
+            continue
+        api_key = decrypt_secret(u.integrations.gemini_api_key_enc) if (u.integrations and prof.enable_scoring) else None
+        existing_job_ids = {
+            row[0]
+            for row in db.query(UserJobMatch.job_id).filter(UserJobMatch.user_id == u.id).all()
+        }
+        for job in recent_jobs:
+            if job.id in existing_job_ids:
+                continue
+            try:
+                score, reason = score_job_for_user(api_key, prof, job)
+            except Exception:
+                score, reason = score_job_for_user(None, prof, job)
+            if score >= 60:
+                db.add(
+                    UserJobMatch(
+                        user_id=u.id,
+                        job_id=job.id,
+                        match_score=score,
+                        match_reason=reason,
+                        status="queued",
+                    )
+                )
+                matched_count += 1
+    db.commit()
+    return {"ok": True, "users_processed": len(users), "new_matches": matched_count}
 
 
 # ---------------------------------------------------------------------------

@@ -6,11 +6,19 @@ runs Playwright outreach locally on the user's own IP & browser session,
 and posts results back to /api/runner/report.
 """
 
+import asyncio
 import json
 from pathlib import Path
 import sys
 
 import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.outreach.message_templates import generate_linkedin_message
+from runner.linkedin_browser import LinkedInBrowser
 
 CONFIG_FILE = Path(__file__).resolve().parent / "runner_config.json"
 
@@ -24,7 +32,7 @@ def load_runner_config() -> dict:
     return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
 
 
-def main() -> None:
+async def run_async() -> None:
     cfg = load_runner_config()
     server_url = cfg["server_url"].rstrip("/")
     headers = {"Authorization": f"Bearer {cfg['runner_token']}"}
@@ -40,14 +48,100 @@ def main() -> None:
 
     jobs = data.get("jobs", [])
     settings = data.get("settings", {})
-    print(f"Pulled {len(jobs)} queued job(s) | DM cap: {settings.get('daily_message_limit')} | Connect cap: {settings.get('daily_connection_limit')}")
+    cooldown_urls = set(data.get("cooldown_urls", []))
     if not jobs:
         print("Nothing to process today.")
         return
 
-    # Phase 2 will plug in the generalized Playwright linkedin_browser module here
-    # and POST outreach events to f"{server_url}/api/runner/report".
-    print("Runner paired successfully! Playwright outreach engine wiring is next (Phase 2).")
+    browser = LinkedInBrowser(
+        candidate_name=settings.get("candidate_name", "Candidate"),
+        daily_message_limit=int(settings.get("daily_message_limit", 30)),
+        daily_connection_limit=int(settings.get("daily_connection_limit", 30)),
+    )
+    events: list[dict] = []
+    await browser.start()
+    try:
+        if not await browser.ensure_logged_in():
+            print("LinkedIn login incomplete. Exiting.")
+            return
+
+        for job in jobs:
+            if (
+                browser.messages_sent_today >= browser.daily_message_limit
+                or browser.connections_sent_today >= browser.daily_connection_limit
+            ):
+                print("Daily outreach cap reached. Stopping cleanly to preserve remaining jobs.")
+                break
+
+            company = job["company"]
+            print(f"\n[{company}] {job['title']}")
+            people = await browser.search_company_people(company, degree="1st", limit=3)
+            sent_any = False
+            for person in people:
+                if person["profile_url"] in cooldown_urls:
+                    continue
+                first_name = person["name"].split()[0]
+                msg = generate_linkedin_message(
+                    first_name=first_name,
+                    company=company,
+                    job_title=job["title"],
+                    apply_url=job["apply_url"],
+                    resume_url=settings.get("resume_url", ""),
+                    outreach_intro=settings.get("outreach_intro", ""),
+                    is_warm=False,
+                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                )
+                warm_msg = generate_linkedin_message(
+                    first_name=first_name,
+                    company=company,
+                    job_title=job["title"],
+                    apply_url=job["apply_url"],
+                    resume_url=settings.get("resume_url", ""),
+                    outreach_intro=settings.get("outreach_intro", ""),
+                    is_warm=True,
+                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                )
+                status = await browser.send_message(person["profile_url"], msg, warm_message=warm_msg)
+                if status == "cap_reached":
+                    break
+                events.append({
+                    "job_id": job["job_id"],
+                    "company_name": company,
+                    "target_name": person["name"],
+                    "target_url": person["profile_url"],
+                    "action_type": "referral_message",
+                    "status": "sent" if status in ("sent", "sent_warm") else status,
+                })
+                if status in ("sent", "sent_warm"):
+                    sent_any = True
+
+            if not sent_any:
+                second = await browser.search_company_people(company, degree="2nd", limit=3)
+                for person in second:
+                    if person["profile_url"] in cooldown_urls:
+                        continue
+                    status = await browser.send_connection_request(person["profile_url"])
+                    if status == "cap_reached":
+                        break
+                    events.append({
+                        "job_id": job["job_id"],
+                        "company_name": company,
+                        "target_name": person["name"],
+                        "target_url": person["profile_url"],
+                        "action_type": "connect_request",
+                        "status": status,
+                    })
+    finally:
+        await browser.close()
+
+    if events:
+        rep = httpx.post(f"{server_url}/api/runner/report", headers=headers, json={"events": events}, timeout=30)
+        rep.raise_for_status()
+        print(f"\nSynced {len(events)} outreach event(s) back to dashboard!")
+
+
+def main() -> None:
+    asyncio.run(run_async())
 
 
 if __name__ == "__main__":

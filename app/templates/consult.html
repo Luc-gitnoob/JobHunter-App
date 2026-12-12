@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}AI Consultation — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="grid lg:grid-cols-3 gap-6">
+  <!-- Chat Column -->
+  <section class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl flex flex-col h-[74vh]">
+    <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="font-semibold text-lg">AI Career Consultation</h1>
+        <p class="text-xs text-slate-400">Chat in plain English (optional resume PDF) to build your profile automatically.</p>
+      </div>
+      <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">
+        Upload Resume PDF
+        <input id="resumeFile" type="file" accept=".pdf" class="hidden" onchange="uploadResume(this)">
+      </label>
+    </div>
+
+    {% if not has_gemini %}
+    <div class="m-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 px-4 py-3 text-sm">
+      Add your free Gemini API key in <a href="/setup" class="underline font-semibold">Setup &amp; Modules</a> first so the consultant can run using your own key.
+    </div>
+    {% endif %}
+
+    <div id="resumeBadge" class="px-4 pt-3 text-xs text-emerald-400 {% if not has_resume %}hidden{% endif %}">
+      ✓ Resume uploaded and attached to this consultation.
+    </div>
+
+    <div id="chatBox" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+      {% if not history %}
+      <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 max-w-[85%]">
+        Hi {{ user.full_name }}! Tell me a bit about what you're doing right now and what kind of role you're looking for (or upload your resume PDF above to speed things up).
+      </div>
+      {% else %}
+        {% for msg in history %}
+          {% if msg.role == 'user' %}
+          <div class="ml-auto bg-indigo-600 text-white rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
+          {% else %}
+          <div class="bg-slate-800/80 border border-slate-700 rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+    </div>
+
+    <form onsubmit="sendMsg(event)" class="p-3 border-t border-slate-800 flex gap-2">
+      <input id="chatInput" placeholder="e.g. I have 2 years in backend Go/Python, targeting remote SDE-1..." {% if not has_gemini %}disabled{% endif %}
+        class="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+      <button id="sendBtn" {% if not has_gemini %}disabled{% endif %}
+        class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-semibold">
+        Send
+      </button>
+    </form>
+  </section>
+
+  <!-- Live Extracted Profile -->
+  <aside class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-sm h-fit">
+    <h2 class="font-semibold">Your Built Profile</h2>
+    <div id="profilePreview" class="space-y-2 text-xs text-slate-300">
+      <div><span class="text-slate-400">Role:</span> {{ profile.current_role or "—" }}</div>
+      <div><span class="text-slate-400">Company:</span> {{ profile.current_company or "—" }}</div>
+      <div><span class="text-slate-400">Start Date:</span> {{ profile.career_start_date or "—" }}</div>
+      <div><span class="text-slate-400">Max YOE:</span> {{ profile.max_yoe }}</div>
+      <div><span class="text-slate-400">Min Comp:</span> {{ profile.min_compensation or "—" }}</div>
+      <div><span class="text-slate-400">Targets:</span> {{ (profile.target_roles or []) | join(", ") or "—" }}</div>
+      <div><span class="text-slate-400">Locations:</span> {{ (profile.target_locations or []) | join(", ") or "—" }}</div>
+      <div><span class="text-slate-400">Skills:</span> {{ (profile.core_skills or []) | join(", ") or "—" }}</div>
+      <div><span class="text-slate-400">Dealbreakers:</span> {{ (profile.dealbreakers or []) | join(", ") or "—" }}</div>
+    </div>
+    <p class="text-[11px] text-slate-500 pt-2 border-t border-slate-800">
+      Updates automatically as you chat. You can return here anytime to tweak your preferences in plain English.
+    </p>
+  </aside>
+</div>
+
+<script>
+const chatBox = document.getElementById('chatBox');
+
+function appendBubble(text, isUser) {
+  const div = document.createElement('div');
+  div.className = isUser
+    ? 'ml-auto bg-indigo-600 text-white rounded-xl p-3 max-w-[85%]'
+    : 'bg-slate-800/80 border border-slate-700 rounded-xl p-3 max-w-[85%]';
+  div.textContent = text;
+  chatBox.appendChild(div);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function updatePreview(p) {
+  if (!p) return;
+  const el = document.getElementById('profilePreview');
+  el.innerHTML = `
+    <div><span class="text-slate-400">Role:</span> ${p.current_role || '—'}</div>
+    <div><span class="text-slate-400">Company:</span> ${p.current_company || '—'}</div>
+    <div><span class="text-slate-400">Start Date:</span> ${p.career_start_date || '—'}</div>
+    <div><span class="text-slate-400">Max YOE:</span> ${p.max_yoe ?? '—'}</div>
+    <div><span class="text-slate-400">Min Comp:</span> ${p.min_compensation || '—'}</div>
+    <div><span class="text-slate-400">Targets:</span> ${(p.target_roles || []).join(', ') || '—'}</div>
+    <div><span class="text-slate-400">Locations:</span> ${(p.target_locations || []).join(', ') || '—'}</div>
+    <div><span class="text-slate-400">Skills:</span> ${(p.core_skills || []).join(', ') || '—'}</div>
+    <div><span class="text-slate-400">Dealbreakers:</span> ${(p.dealbreakers || []).join(', ') || '—'}</div>
+  `;
+}
+
+async function uploadResume(input) {
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  const res = await fetch('/api/consult/upload-resume', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (data.ok) {
+    document.getElementById('resumeBadge').classList.remove('hidden');
+    appendBubble('Got your resume! Tell me what roles, locations, or salary you are targeting and any dealbreakers.', false);
+  } else {
+    appendBubble('Upload failed: ' + (data.error || 'unknown error'), false);
+  }
+}
+
+async function sendMsg(e) {
+  e.preventDefault();
+  const input = document.getElementById('chatInput');
+  const btn = document.getElementById('sendBtn');
+  const msg = input.value.trim();
+  if (!msg) return;
+  appendBubble(msg, true);
+  input.value = '';
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/consult/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      appendBubble(data.reply, false);
+      updatePreview(data.profile);
+    } else {
+      appendBubble('Error: ' + (data.error || 'Could not reach AI'), false);
+    }
+  } finally {
+    btn.disabled = false;
+    input.focus();
+  }
+}
+</script>
+{% endblock %}
