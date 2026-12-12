@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: jobhunter-app
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: APP_NAME
+        value: JobHunter
+      - key: SECRET_KEY
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: INVITE_CODE
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SCORING_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CONSULT_MODEL
+        value: gemini-3.8-flash
+      - key: CONSULT_FALLBACK_MODEL
+        value: gemini-3.5-flash-lite

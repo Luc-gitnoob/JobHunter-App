@@ -12,7 +12,9 @@ from google import genai
 from google.genai import types
 from pypdf import PdfReader
 
-CONSULT_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+from app.config import CONSULT_FALLBACK_MODEL, CONSULT_MODEL
+
+CONSULT_MODELS = list(dict.fromkeys([CONSULT_MODEL, CONSULT_FALLBACK_MODEL]))
 
 SYSTEM_PROMPT = """You are JobHunter's friendly career onboarding consultant.
 Your goal is to have a concise, natural conversation (one or two questions at a time)

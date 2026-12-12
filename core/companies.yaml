@@ -1,0 +1,58 @@
+# Shared starter company list for the cloud ATS job poller.
+# Anyone can add/remove Greenhouse, Lever, or Ashby board tokens here.
+
+greenhouse:
+  - name: Stripe
+    token: stripe
+  - name: Coinbase
+    token: coinbase
+  - name: Databricks
+    token: databricks
+  - name: Cloudflare
+    token: cloudflare
+  - name: Rubrik
+    token: rubrik
+  - name: Twilio
+    token: twilio
+  - name: Postman
+    token: postman
+  - name: Razorpay
+    token: razorpay
+  - name: Groww
+    token: groww
+  - name: PhonePe
+    token: phonepe
+  - name: BrowserStack
+    token: browserstack
+  - name: Figma
+    token: figma
+  - name: Notion
+    token: notion
+  - name: Airbnb
+    token: airbnb
+
+lever:
+  - name: Spotify
+    token: spotify
+  - name: Netflix
+    token: netflix
+  - name: CRED
+    token: cred
+  - name: Meesho
+    token: meesho
+  - name: Palantir
+    token: palantir
+
+ashby:
+  - name: OpenAI
+    token: openai
+  - name: Linear
+    token: linear
+  - name: Vercel
+    token: vercel
+  - name: Ramp
+    token: ramp
+  - name: Supabase
+    token: supabase
+  - name: Perplexity
+    token: perplexity

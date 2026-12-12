@@ -14,6 +14,11 @@ ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 INVITE_CODE = os.getenv("INVITE_CODE", "family-invite")
 CRON_SECRET = os.getenv("CRON_SECRET", "")
 
+# Configurable Gemini models (easy 1-line swap when Google rotates models)
+SCORING_MODEL = os.getenv("SCORING_MODEL", "gemini-3.5-flash-lite")
+CONSULT_MODEL = os.getenv("CONSULT_MODEL", "gemini-3.8-flash")
+CONSULT_FALLBACK_MODEL = os.getenv("CONSULT_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+
 DATA_DIR = BASE_DIR / "data"
 UPLOADS_DIR = DATA_DIR / "uploads"
 DATA_DIR.mkdir(parents=True, exist_ok=True)

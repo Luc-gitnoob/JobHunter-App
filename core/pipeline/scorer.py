@@ -5,13 +5,14 @@ Falls back cleanly to rule-based scoring when a user has no API key (No-Key Mode
 """
 
 import json
+import os
 import re
 from typing import Any
 
 from google import genai
 from google.genai import types
 
-DEFAULT_SCORING_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_SCORING_MODEL = os.getenv("SCORING_MODEL", "gemini-3.5-flash-lite")
 
 
 def _extract_json(text: str) -> dict:
