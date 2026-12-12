@@ -91,6 +91,7 @@
 
 <script>
 const chatBox = document.getElementById('chatBox');
+chatBox.scrollTop = chatBox.scrollHeight;
 
 function appendBubble(text, isUser) {
   const div = document.createElement('div');
@@ -154,6 +155,13 @@ async function sendMsg(e) {
   appendBubble(msg, true);
   input.value = '';
   btn.disabled = true;
+
+  const thinking = document.createElement('div');
+  thinking.className = 'bg-neutral-700 border border-neutral-600 text-neutral-300 italic rounded-xl p-3 max-w-[85%]';
+  thinking.textContent = 'Thinking...';
+  chatBox.appendChild(thinking);
+  chatBox.scrollTop = chatBox.scrollHeight;
+
   try {
     const res = await fetch('/api/consult/chat', {
       method: 'POST',
@@ -161,6 +169,7 @@ async function sendMsg(e) {
       body: JSON.stringify({ message: msg })
     });
     const data = await res.json();
+    thinking.remove();
     if (data.ok) {
       appendBubble(data.reply, false);
       updatePreview(data.profile);
@@ -170,6 +179,9 @@ async function sendMsg(e) {
     } else {
       appendBubble('Error: ' + (data.error || 'Could not reach AI'), false);
     }
+  } catch (err) {
+    thinking.remove();
+    appendBubble('Connection error: ' + err.message, false);
   } finally {
     btn.disabled = false;
     input.focus();

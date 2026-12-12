@@ -90,7 +90,7 @@ def run_consultation_turn(
     convo_lines.append(f"User: {user_message}")
 
     prompt = "\n".join(convo_lines)
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=60000))
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=20000))
 
     last_err: Optional[Exception] = None
     for model_name in CONSULT_MODELS:
