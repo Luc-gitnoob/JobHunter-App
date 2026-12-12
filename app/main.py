@@ -1,0 +1,412 @@
+"""FastAPI web app for JobHunter-App (invite-only friends & family edition)."""
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.config import APP_NAME, INVITE_CODE, SECRET_KEY
+from app.models import (
+    Job,
+    LinkedInConnection,
+    OutreachEvent,
+    User,
+    UserIntegration,
+    UserJobMatch,
+    UserProfile,
+    get_db,
+    init_db,
+)
+from app.security import (
+    decrypt_secret,
+    encrypt_secret,
+    generate_runner_token,
+    hash_password,
+    verify_password,
+)
+
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
+app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, same_site="lax")
+
+
+def _get_current_user(request: Request, db: Session = Depends(get_db)) -> Optional[User]:
+    uid = request.session.get("user_id")
+    if not uid:
+        return None
+    return db.query(User).filter(User.id == uid).first()
+
+
+def _require_user(request: Request, db: Session = Depends(get_db)) -> User:
+    user = _get_current_user(request, db)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return user
+
+
+def _get_runner_user(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+) -> User:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing runner token")
+    token = authorization.removeprefix("Bearer ").strip()
+    user = db.query(User).filter(User.runner_token == token).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid runner token")
+    return user
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "app": APP_NAME}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request, db: Session = Depends(get_db)):
+    user = _get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    return RedirectResponse("/dashboard", status_code=302)
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request):
+    return templates.TemplateResponse(request, "auth.html", {"app_name": APP_NAME, "mode": "login", "error": None})
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login_submit(
+    request: Request,
+    email: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.email == email.strip().lower()).first()
+    if not user or not verify_password(password, user.password_hash):
+        return templates.TemplateResponse(
+            request,
+            "auth.html",
+            {"app_name": APP_NAME, "mode": "login", "error": "Invalid email or password."},
+            status_code=400,
+        )
+    request.session["user_id"] = user.id
+    return RedirectResponse("/dashboard", status_code=302)
+
+
+@app.get("/register", response_class=HTMLResponse)
+def register_page(request: Request):
+    return templates.TemplateResponse(request, "auth.html", {"app_name": APP_NAME, "mode": "register", "error": None})
+
+
+@app.post("/register", response_class=HTMLResponse)
+def register_submit(
+    request: Request,
+    invite_code: str = Form(...),
+    full_name: str = Form(...),
+    email: str = Form(...),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    if invite_code.strip() != INVITE_CODE:
+        return templates.TemplateResponse(
+            request,
+            "auth.html",
+            {"app_name": APP_NAME, "mode": "register", "error": "Invalid invite code."},
+            status_code=403,
+        )
+    norm_email = email.strip().lower()
+    if db.query(User).filter(User.email == norm_email).first():
+        return templates.TemplateResponse(
+            request,
+            "auth.html",
+            {"app_name": APP_NAME, "mode": "register", "error": "An account with that email already exists."},
+            status_code=400,
+        )
+    user = User(
+        email=norm_email,
+        full_name=full_name.strip(),
+        password_hash=hash_password(password),
+        runner_token=generate_runner_token(),
+        is_admin=db.query(User).count() == 0,
+    )
+    db.add(user)
+    db.flush()
+    db.add(UserProfile(user_id=user.id))
+    db.add(UserIntegration(user_id=user.id))
+    db.commit()
+    request.session["user_id"] = user.id
+    return RedirectResponse("/setup", status_code=302)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=302)
+
+
+@app.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request, db: Session = Depends(get_db)):
+    user = _get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    return templates.TemplateResponse(
+        request,
+        "setup.html",
+        {
+            "app_name": APP_NAME,
+            "user": user,
+            "profile": user.profile,
+            "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
+            "has_telegram": bool(user.integrations and user.integrations.telegram_bot_token_enc),
+            "has_smtp": bool(user.integrations and user.integrations.smtp_app_password_enc),
+            "saved": request.query_params.get("saved") == "1",
+        },
+    )
+
+
+@app.post("/setup")
+def setup_save(
+    request: Request,
+    enable_scoring: Optional[str] = Form(None),
+    enable_telegram: Optional[str] = Form(None),
+    enable_email_outreach: Optional[str] = Form(None),
+    enable_linkedin_outreach: Optional[str] = Form(None),
+    enable_auto_audit: Optional[str] = Form(None),
+    gemini_api_key: str = Form(""),
+    telegram_bot_token: str = Form(""),
+    telegram_chat_id: str = Form(""),
+    smtp_email: str = Form(""),
+    smtp_app_password: str = Form(""),
+    resume_url: str = Form(""),
+    daily_message_limit: int = Form(30),
+    daily_connection_limit: int = Form(30),
+    cooldown_days: int = Form(5),
+    db: Session = Depends(get_db),
+):
+    user = _require_user(request, db)
+    prof = user.profile
+    integ = user.integrations
+
+    prof.enable_scoring = bool(enable_scoring)
+    prof.enable_telegram = bool(enable_telegram)
+    prof.enable_email_outreach = bool(enable_email_outreach)
+    prof.enable_linkedin_outreach = bool(enable_linkedin_outreach)
+    prof.enable_auto_audit = bool(enable_auto_audit)
+    prof.resume_url = resume_url.strip()
+    prof.daily_message_limit = max(1, min(100, daily_message_limit))
+    prof.daily_connection_limit = max(1, min(100, daily_connection_limit))
+    prof.cooldown_days = max(1, min(60, cooldown_days))
+
+    if gemini_api_key.strip():
+        integ.gemini_api_key_enc = encrypt_secret(gemini_api_key.strip())
+    if telegram_bot_token.strip():
+        integ.telegram_bot_token_enc = encrypt_secret(telegram_bot_token.strip())
+    if telegram_chat_id.strip():
+        integ.telegram_chat_id = telegram_chat_id.strip()
+    if smtp_email.strip():
+        integ.smtp_email = smtp_email.strip()
+    if smtp_app_password.strip():
+        integ.smtp_app_password_enc = encrypt_secret(smtp_app_password.strip())
+
+    db.commit()
+    return RedirectResponse("/setup?saved=1", status_code=302)
+
+
+class KeyTestRequest(BaseModel):
+    api_key: str = ""
+
+
+@app.post("/api/test-gemini")
+def test_gemini_key(body: KeyTestRequest, request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    key = body.api_key.strip() or decrypt_secret(user.integrations.gemini_api_key_enc)
+    if not key:
+        return JSONResponse({"ok": False, "error": "No Gemini API key entered."}, status_code=400)
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=key)
+        client.models.list()
+        return {"ok": True, "message": "Gemini key works!"}
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)[:200]}, status_code=400)
+
+
+@app.get("/api/runner/config-download")
+def download_runner_config(request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    base_url = str(request.base_url).rstrip("/")
+    payload = {
+        "server_url": base_url,
+        "runner_token": user.runner_token,
+        "user_email": user.email,
+    }
+    return Response(
+        content=json.dumps(payload, indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="runner_config.json"'},
+    )
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard(request: Request, db: Session = Depends(get_db)):
+    user = _get_current_user(request, db)
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    matches = (
+        db.query(UserJobMatch)
+        .filter(UserJobMatch.user_id == user.id)
+        .order_by(UserJobMatch.match_score.desc(), UserJobMatch.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    events = (
+        db.query(OutreachEvent)
+        .filter(OutreachEvent.user_id == user.id)
+        .order_by(OutreachEvent.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        {
+            "app_name": APP_NAME,
+            "user": user,
+            "profile": user.profile,
+            "matches": matches,
+            "events": events,
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Local Auto-LinkedIn Companion Runner API (authenticated with runner_token)
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/runner/queue")
+def runner_queue(user: User = Depends(_get_runner_user), db: Session = Depends(get_db)):
+    prof = user.profile
+    if not prof.enable_linkedin_outreach:
+        return {"enabled": False, "settings": {}, "jobs": [], "cooldown_urls": []}
+
+    now = datetime.now(timezone.utc)
+    active_cooldowns = (
+        db.query(LinkedInConnection.linkedin_url)
+        .filter(LinkedInConnection.user_id == user.id, LinkedInConnection.cooldown_until > now)
+        .all()
+    )
+    matches = (
+        db.query(UserJobMatch)
+        .join(Job, Job.id == UserJobMatch.job_id)
+        .filter(UserJobMatch.user_id == user.id, UserJobMatch.status == "queued")
+        .order_by(UserJobMatch.match_score.desc())
+        .limit(60)
+        .all()
+    )
+    return {
+        "enabled": True,
+        "settings": {
+            "candidate_name": user.full_name,
+            "current_company": prof.current_company,
+            "outreach_intro": prof.outreach_intro,
+            "resume_url": prof.resume_url,
+            "daily_message_limit": prof.daily_message_limit,
+            "daily_connection_limit": prof.daily_connection_limit,
+            "cooldown_days": prof.cooldown_days,
+        },
+        "cooldown_urls": [row[0] for row in active_cooldowns],
+        "jobs": [
+            {
+                "match_id": m.id,
+                "job_id": m.job_id,
+                "company": m.job.company_name,
+                "title": m.job.title,
+                "location": m.job.location,
+                "apply_url": m.job.apply_url,
+                "match_score": m.match_score,
+            }
+            for m in matches
+        ],
+    }
+
+
+class RunnerEvent(BaseModel):
+    job_id: Optional[int] = None
+    company_name: str = ""
+    target_name: str = ""
+    target_url: str = ""
+    action_type: str  # referral_message | connect_request | cold_email
+    status: str       # sent | skipped | no_reply | failed
+    details: str = ""
+
+
+class RunnerReport(BaseModel):
+    events: list[RunnerEvent] = []
+
+
+@app.post("/api/runner/report")
+def runner_report(
+    report: RunnerReport,
+    user: User = Depends(_get_runner_user),
+    db: Session = Depends(get_db),
+):
+    prof = user.profile
+    now = datetime.now(timezone.utc)
+    recorded = 0
+    for ev in report.events:
+        db.add(
+            OutreachEvent(
+                user_id=user.id,
+                job_id=ev.job_id,
+                company_name=ev.company_name,
+                target_name=ev.target_name,
+                channel="linkedin",
+                action_type=ev.action_type,
+                status=ev.status,
+                details=ev.details,
+            )
+        )
+        if ev.target_url:
+            conn = (
+                db.query(LinkedInConnection)
+                .filter(
+                    LinkedInConnection.user_id == user.id,
+                    LinkedInConnection.linkedin_url == ev.target_url,
+                )
+                .first()
+            )
+            if not conn:
+                conn = LinkedInConnection(
+                    user_id=user.id,
+                    linkedin_url=ev.target_url,
+                    full_name=ev.target_name,
+                    current_company=ev.company_name,
+                )
+                db.add(conn)
+            conn.last_contacted_at = now
+            conn.cooldown_until = now + timedelta(days=prof.cooldown_days)
+            if ev.action_type == "referral_message" and ev.status == "sent":
+                conn.total_messages_sent = (conn.total_messages_sent or 0) + 1
+        recorded += 1
+    db.commit()
+    return {"ok": True, "recorded": recorded}

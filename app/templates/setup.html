@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Setup &amp; Modules — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-bold">Choose Your Modules &amp; Connect Keys</h1>
+    <p class="text-slate-400 text-sm mt-1">Turn on only the parts you want. Every key you enter is encrypted and used only for your account.</p>
+  </div>
+
+  {% if saved %}
+  <div class="rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 px-4 py-2 text-sm">
+    Settings saved successfully!
+  </div>
+  {% endif %}
+
+  <form method="post" action="/setup" class="space-y-6">
+    <!-- Module Toggles -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+      <h2 class="text-lg font-semibold">1. Pick Your Workflow</h2>
+      <div class="grid sm:grid-cols-2 gap-3 text-sm">
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+          <input type="checkbox" checked disabled class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">Job Discovery <span class="text-xs text-emerald-400">(Always on, free)</span></div>
+            <div class="text-slate-400 text-xs">Shared ATS &amp; job board scraper finds new openings daily.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+          <input type="checkbox" name="enable_scoring" {% if profile.enable_scoring %}checked{% endif %} class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">AI Match Scoring</div>
+            <div class="text-slate-400 text-xs">Uses your own free Gemini key to score jobs against your profile.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+          <input type="checkbox" name="enable_linkedin_outreach" {% if profile.enable_linkedin_outreach %}checked{% endif %} class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">Auto-LinkedIn Outreach</div>
+            <div class="text-slate-400 text-xs">Runs safely on your own PC via the downloadable runner.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+          <input type="checkbox" name="enable_telegram" {% if profile.enable_telegram %}checked{% endif %} class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">Telegram Alerts</div>
+            <div class="text-slate-400 text-xs">Optional daily summaries sent to your Telegram.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+          <input type="checkbox" name="enable_email_outreach" {% if profile.enable_email_outreach %}checked{% endif %} class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">Cold Email Outreach</div>
+            <div class="text-slate-400 text-xs">Send referral cold emails using your own Gmail App Password.</div>
+          </div>
+        </label>
+        <label class="flex items-start gap-3 p-3 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
+          <input type="checkbox" name="enable_auto_audit" {% if profile.enable_auto_audit %}checked{% endif %} class="mt-1 accent-indigo-500">
+          <div>
+            <div class="font-medium">Self-Healing AI Audit</div>
+            <div class="text-slate-400 text-xs">Periodically catches false positives &amp; missed roles.</div>
+          </div>
+        </label>
+      </div>
+    </section>
+
+    <!-- Guided BYOK Keys -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+      <h2 class="text-lg font-semibold">2. Connect Your Own Free Keys (Encrypted)</h2>
+
+      <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-medium text-sm">Gemini API Key {% if has_gemini %}<span class="text-emerald-400 text-xs ml-1">Saved ✓</span>{% endif %}</span>
+          <a href="https://aistudio.google.com/apikey" target="_blank" class="text-xs text-indigo-400 hover:underline">Get free key at Google AI Studio →</a>
+        </div>
+        <p class="text-xs text-slate-400">Open AI Studio → click <strong>Create API key</strong> → copy &amp; paste below. Leave blank to keep your saved key.</p>
+        <div class="flex gap-2">
+          <input id="geminiKeyInput" name="gemini_api_key" type="password" placeholder="AIza..."
+            class="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+          <button type="button" onclick="testGemini()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">Test Key</button>
+        </div>
+        <div id="geminiTestResult" class="text-xs"></div>
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+          <div class="font-medium text-sm">Telegram Alerts (Optional) {% if has_telegram %}<span class="text-emerald-400 text-xs ml-1">Saved ✓</span>{% endif %}</div>
+          <p class="text-xs text-slate-400">Message <strong>@BotFather</strong> → <code>/newbot</code> → paste token below.</p>
+          <input name="telegram_bot_token" type="password" placeholder="Bot token"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+          <input name="telegram_chat_id" placeholder="Chat ID"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+        <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+          <div class="font-medium text-sm">Gmail Cold Email (Optional) {% if has_smtp %}<span class="text-emerald-400 text-xs ml-1">Saved ✓</span>{% endif %}</div>
+          <p class="text-xs text-slate-400">Use a <strong>Gmail App Password</strong> (not your real password).</p>
+          <input name="smtp_email" type="email" placeholder="you@gmail.com"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+          <input name="smtp_app_password" type="password" placeholder="16-char App Password"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+      </div>
+    </section>
+
+    <!-- Auto-LinkedIn Settings & Pairing -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-semibold">3. Auto-LinkedIn Settings &amp; Local Runner</h2>
+        <a href="/api/runner/config-download" class="px-4 py-2 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 text-xs font-medium">
+          Download runner_config.json
+        </a>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4 text-sm">
+        <div class="sm:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Resume Link (Google Drive / Notion)</label>
+          <input name="resume_url" value="{{ profile.resume_url }}" placeholder="https://drive.google.com/file/d/..."
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Daily DM Limit</label>
+          <input name="daily_message_limit" type="number" min="1" max="100" value="{{ profile.daily_message_limit }}"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Daily Connection Limit</label>
+          <input name="daily_connection_limit" type="number" min="1" max="100" value="{{ profile.daily_connection_limit }}"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Cooldown Days Between Messages</label>
+          <input name="cooldown_days" type="number" min="1" max="60" value="{{ profile.cooldown_days }}"
+            class="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+        </div>
+      </div>
+    </section>
+
+    <button class="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold transition">Save Settings</button>
+  </form>
+</div>
+
+<script>
+async function testGemini() {
+  const out = document.getElementById('geminiTestResult');
+  out.textContent = 'Testing...';
+  out.className = 'text-xs text-slate-400';
+  const api_key = document.getElementById('geminiKeyInput').value;
+  const res = await fetch('/api/test-gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ api_key })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    out.textContent = '✅ ' + data.message;
+    out.className = 'text-xs text-emerald-400';
+  } else {
+    out.textContent = '❌ ' + (data.error || 'Key check failed');
+    out.className = 'text-xs text-rose-400';
+  }
+}
+</script>
+{% endblock %}

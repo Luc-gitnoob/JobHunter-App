@@ -1,0 +1,26 @@
+# Secrets & local env
+.env
+*.env
+runner_config.json
+
+# Local data / DB / browser sessions
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+linkedin_browser/
+uploads/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
