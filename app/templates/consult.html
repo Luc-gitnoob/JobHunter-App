@@ -3,14 +3,14 @@
 {% block content %}
 <div class="grid lg:grid-cols-3 gap-6">
   <!-- Chat Column -->
-  <section class="lg:col-span-2 bg-neutral-900 border border-neutral-800 rounded-2xl flex flex-col h-[74vh]">
-    <div class="p-4 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2">
+  <section class="lg:col-span-2 bg-neutral-800 border border-neutral-700 rounded-2xl flex flex-col h-[74vh]">
+    <div class="p-4 border-b border-neutral-700 flex flex-wrap items-center justify-between gap-2">
       <div>
-        <p class="text-[11px] uppercase tracking-wider text-neutral-500 font-medium">Step 2 of 3</p>
+        <p class="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">Step 2 of 3</p>
         <h1 class="font-semibold text-lg text-white">AI Career Consultation</h1>
         <p class="text-xs text-neutral-400">Chat in plain English (optional resume PDF) to build your targeting &amp; outreach profile.</p>
       </div>
-      <label class="cursor-pointer px-3.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-medium transition">
+      <label class="cursor-pointer px-3.5 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-100 text-xs font-medium transition">
         Upload Resume PDF
         <input id="resumeFile" type="file" accept=".pdf" class="hidden" onchange="uploadResume(this)">
       </label>
@@ -28,25 +28,25 @@
 
     <div id="chatBox" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
       {% if not history %}
-      <div class="bg-neutral-800 border border-neutral-700 text-neutral-100 rounded-xl p-3 max-w-[85%]">
+      <div class="bg-neutral-700 border border-neutral-600 text-neutral-100 rounded-xl p-3 max-w-[85%]">
         Hi {{ user.full_name }}! Tell me a bit about what you're doing right now and what kind of role you're looking for (or upload your resume PDF above to speed things up).
       </div>
       {% else %}
         {% for msg in history %}
           {% if msg.role == 'user' %}
-          <div class="ml-auto bg-neutral-100 text-neutral-950 rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
+          <div class="ml-auto bg-neutral-100 text-neutral-900 rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
           {% else %}
-          <div class="bg-neutral-800 border border-neutral-700 text-neutral-100 rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
+          <div class="bg-neutral-700 border border-neutral-600 text-neutral-100 rounded-xl p-3 max-w-[85%]">{{ msg.content }}</div>
           {% endif %}
         {% endfor %}
       {% endif %}
     </div>
 
-    <form onsubmit="sendMsg(event)" class="p-3 border-t border-neutral-800 flex gap-2">
+    <form onsubmit="sendMsg(event)" class="p-3 border-t border-neutral-700 flex gap-2">
       <input id="chatInput" placeholder="e.g. I have 2 years in backend Go/Python, targeting remote SDE-1..." {% if not has_gemini %}disabled{% endif %}
-        class="flex-1 rounded-xl bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+        class="flex-1 rounded-xl bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
       <button id="sendBtn" {% if not has_gemini %}disabled{% endif %}
-        class="px-5 py-2 rounded-xl bg-neutral-100 hover:bg-white text-neutral-950 disabled:opacity-40 text-sm font-semibold transition">
+        class="px-5 py-2 rounded-xl bg-neutral-100 hover:bg-white text-neutral-900 disabled:opacity-40 text-sm font-semibold transition">
         Send
       </button>
     </form>
@@ -54,36 +54,36 @@
 
   <!-- Live Extracted Profile + Step 3 Unlock -->
   <div class="space-y-4 h-fit">
-    <aside class="bg-neutral-900 border border-neutral-800 rounded-2xl p-5 space-y-3 text-sm">
+    <aside class="bg-neutral-800 border border-neutral-700 rounded-2xl p-5 space-y-3 text-sm">
       <h2 class="font-semibold text-white">Your Built Profile</h2>
       <div id="profilePreview" class="space-y-2 text-xs text-neutral-300">
-        <div><span class="text-neutral-500">Role:</span> {{ profile.current_role or "—" }}</div>
-        <div><span class="text-neutral-500">Company:</span> {{ profile.current_company or "—" }}</div>
-        <div><span class="text-neutral-500">Start Date:</span> {{ profile.career_start_date or "—" }}</div>
-        <div><span class="text-neutral-500">Max YOE:</span> {{ profile.max_yoe }}</div>
-        <div><span class="text-neutral-500">Min Comp:</span> {{ profile.min_compensation or "—" }}</div>
-        <div><span class="text-neutral-500">Targets:</span> {{ (profile.target_roles or []) | join(", ") or "—" }}</div>
-        <div><span class="text-neutral-500">Locations:</span> {{ (profile.target_locations or []) | join(", ") or "—" }}</div>
-        <div><span class="text-neutral-500">Skills:</span> {{ (profile.core_skills or []) | join(", ") or "—" }}</div>
-        <div><span class="text-neutral-500">Dealbreakers:</span> {{ (profile.dealbreakers or []) | join(", ") or "—" }}</div>
+        <div><span class="text-neutral-400">Role:</span> {{ profile.current_role or "—" }}</div>
+        <div><span class="text-neutral-400">Company:</span> {{ profile.current_company or "—" }}</div>
+        <div><span class="text-neutral-400">Start Date:</span> {{ profile.career_start_date or "—" }}</div>
+        <div><span class="text-neutral-400">Max YOE:</span> {{ profile.max_yoe }}</div>
+        <div><span class="text-neutral-400">Min Comp:</span> {{ profile.min_compensation or "—" }}</div>
+        <div><span class="text-neutral-400">Targets:</span> {{ (profile.target_roles or []) | join(", ") or "—" }}</div>
+        <div><span class="text-neutral-400">Locations:</span> {{ (profile.target_locations or []) | join(", ") or "—" }}</div>
+        <div><span class="text-neutral-400">Skills:</span> {{ (profile.core_skills or []) | join(", ") or "—" }}</div>
+        <div><span class="text-neutral-400">Dealbreakers:</span> {{ (profile.dealbreakers or []) | join(", ") or "—" }}</div>
       </div>
-      <p class="text-[11px] text-neutral-500 pt-2 border-t border-neutral-800">
+      <p class="text-[11px] text-neutral-400 pt-2 border-t border-neutral-700">
         Updates automatically as you chat. You can come back anytime to adjust your preferences.
       </p>
     </aside>
 
-    <aside id="step3Card" class="bg-neutral-900 border border-neutral-800 rounded-2xl p-5 space-y-3">
-      <div class="text-[11px] uppercase tracking-wider text-neutral-500 font-medium">Step 3 of 3</div>
+    <aside id="step3Card" class="bg-neutral-800 border border-neutral-700 rounded-2xl p-5 space-y-3">
+      <div class="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">Step 3 of 3</div>
       {% if onboarding_completed %}
       <h3 class="font-semibold text-sm text-emerald-400">✓ Profile Complete — Runner Unlocked</h3>
       <p class="text-xs text-neutral-400">Download the runner, unzip it, and run <code class="text-neutral-200">runner\Start_Outreach.bat</code>.</p>
       <div class="flex flex-col gap-2">
-        <a href="/api/runner/package-download" class="text-center px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Download Runner (.zip)</a>
-        <a href="/dashboard" class="text-center px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">Go to Dashboard →</a>
+        <a href="/api/runner/package-download" class="text-center px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Download Runner (.zip)</a>
+        <a href="/dashboard" class="text-center px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">Go to Dashboard →</a>
       </div>
       {% else %}
       <h3 class="font-semibold text-sm text-neutral-300">Runner Locked</h3>
-      <p class="text-xs text-neutral-500">Finish chatting with the AI consultant until your profile is ready. Your local runner download will unlock here automatically.</p>
+      <p class="text-xs text-neutral-400">Finish chatting with the AI consultant until your profile is ready. Your local runner download will unlock here automatically.</p>
       {% endif %}
     </aside>
   </div>
@@ -95,8 +95,8 @@ const chatBox = document.getElementById('chatBox');
 function appendBubble(text, isUser) {
   const div = document.createElement('div');
   div.className = isUser
-    ? 'ml-auto bg-neutral-100 text-neutral-950 rounded-xl p-3 max-w-[85%]'
-    : 'bg-neutral-800 border border-neutral-700 text-neutral-100 rounded-xl p-3 max-w-[85%]';
+    ? 'ml-auto bg-neutral-100 text-neutral-900 rounded-xl p-3 max-w-[85%]'
+    : 'bg-neutral-700 border border-neutral-600 text-neutral-100 rounded-xl p-3 max-w-[85%]';
   div.textContent = text;
   chatBox.appendChild(div);
   chatBox.scrollTop = chatBox.scrollHeight;
@@ -106,27 +106,27 @@ function updatePreview(p) {
   if (!p) return;
   const el = document.getElementById('profilePreview');
   el.innerHTML = `
-    <div><span class="text-neutral-500">Role:</span> ${p.current_role || '—'}</div>
-    <div><span class="text-neutral-500">Company:</span> ${p.current_company || '—'}</div>
-    <div><span class="text-neutral-500">Start Date:</span> ${p.career_start_date || '—'}</div>
-    <div><span class="text-neutral-500">Max YOE:</span> ${p.max_yoe ?? '—'}</div>
-    <div><span class="text-neutral-500">Min Comp:</span> ${p.min_compensation || '—'}</div>
-    <div><span class="text-neutral-500">Targets:</span> ${(p.target_roles || []).join(', ') || '—'}</div>
-    <div><span class="text-neutral-500">Locations:</span> ${(p.target_locations || []).join(', ') || '—'}</div>
-    <div><span class="text-neutral-500">Skills:</span> ${(p.core_skills || []).join(', ') || '—'}</div>
-    <div><span class="text-neutral-500">Dealbreakers:</span> ${(p.dealbreakers || []).join(', ') || '—'}</div>
+    <div><span class="text-neutral-400">Role:</span> ${p.current_role || '—'}</div>
+    <div><span class="text-neutral-400">Company:</span> ${p.current_company || '—'}</div>
+    <div><span class="text-neutral-400">Start Date:</span> ${p.career_start_date || '—'}</div>
+    <div><span class="text-neutral-400">Max YOE:</span> ${p.max_yoe ?? '—'}</div>
+    <div><span class="text-neutral-400">Min Comp:</span> ${p.min_compensation || '—'}</div>
+    <div><span class="text-neutral-400">Targets:</span> ${(p.target_roles || []).join(', ') || '—'}</div>
+    <div><span class="text-neutral-400">Locations:</span> ${(p.target_locations || []).join(', ') || '—'}</div>
+    <div><span class="text-neutral-400">Skills:</span> ${(p.core_skills || []).join(', ') || '—'}</div>
+    <div><span class="text-neutral-400">Dealbreakers:</span> ${(p.dealbreakers || []).join(', ') || '—'}</div>
   `;
 }
 
 function unlockRunnerCard() {
   const card = document.getElementById('step3Card');
   card.innerHTML = `
-    <div class="text-[11px] uppercase tracking-wider text-neutral-500 font-medium">Step 3 of 3</div>
+    <div class="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">Step 3 of 3</div>
     <h3 class="font-semibold text-sm text-emerald-400">✓ Profile Complete — Runner Unlocked</h3>
     <p class="text-xs text-neutral-400">Download the runner, unzip it, and run <code class="text-neutral-200">runner\\Start_Outreach.bat</code>.</p>
     <div class="flex flex-col gap-2">
-      <a href="/api/runner/package-download" class="text-center px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Download Runner (.zip)</a>
-      <a href="/dashboard" class="text-center px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">Go to Dashboard →</a>
+      <a href="/api/runner/package-download" class="text-center px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Download Runner (.zip)</a>
+      <a href="/dashboard" class="text-center px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">Go to Dashboard →</a>
     </div>
   `;
 }

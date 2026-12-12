@@ -8,18 +8,18 @@
       <p class="text-neutral-400 text-sm">Your personal job matches &amp; outreach tracker.</p>
     </div>
     {% if onboarding_completed %}
-    <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Download Runner (.zip)</a>
+    <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Download Runner (.zip)</a>
     {% elif not has_gemini %}
-    <a href="/setup" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Step 1: Setup &amp; Keys →</a>
+    <a href="/setup" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Step 1: Setup &amp; Keys →</a>
     {% else %}
-    <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">Step 2: Complete AI Consultation →</a>
+    <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Step 2: Complete AI Consultation →</a>
     {% endif %}
   </div>
 
   {% if not onboarding_completed %}
-  <div class="rounded-2xl bg-neutral-900 border border-neutral-800 p-5 flex flex-wrap items-center justify-between gap-4">
+  <div class="rounded-2xl bg-neutral-800 border border-neutral-700 p-5 flex flex-wrap items-center justify-between gap-4">
     <div>
-      <div class="text-xs uppercase tracking-wider text-neutral-500 font-medium">Finish Setup</div>
+      <div class="text-xs uppercase tracking-wider text-neutral-400 font-medium">Finish Setup</div>
       <div class="text-sm text-neutral-200 mt-1">
         {% if not has_gemini %}
         Start with <strong>Step 1 (Setup &amp; Keys)</strong> to connect your free Gemini API key, then complete the AI Consultation to unlock your runner.
@@ -28,22 +28,22 @@
         {% endif %}
       </div>
     </div>
-    <a href="{% if not has_gemini %}/setup{% else %}/consult{% endif %}" class="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-medium transition">
+    <a href="{% if not has_gemini %}/setup{% else %}/consult{% endif %}" class="px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-medium transition">
       {% if not has_gemini %}Go to Setup →{% else %}Start AI Consultation →{% endif %}
     </a>
   </div>
   {% endif %}
 
   <div class="grid sm:grid-cols-3 gap-4">
-    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+    <div class="bg-neutral-800 border border-neutral-700 rounded-xl p-4">
       <div class="text-xs text-neutral-400">Queued Matches</div>
       <div class="text-2xl font-semibold text-white mt-1">{{ matches | length }}</div>
     </div>
-    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+    <div class="bg-neutral-800 border border-neutral-700 rounded-xl p-4">
       <div class="text-xs text-neutral-400">Outreach Logged</div>
       <div class="text-2xl font-semibold text-white mt-1">{{ events | length }}</div>
     </div>
-    <div class="bg-neutral-900 border border-neutral-800 rounded-xl p-4">
+    <div class="bg-neutral-800 border border-neutral-700 rounded-xl p-4">
       <div class="text-xs text-neutral-400">Auto-LinkedIn</div>
       <div class="text-sm font-medium mt-2 {% if onboarding_completed and profile.enable_linkedin_outreach %}text-emerald-400{% else %}text-neutral-400{% endif %}">
         {% if not profile.enable_linkedin_outreach %}Disabled{% elif onboarding_completed %}Ready — download runner above{% else %}Locked until Consultation{% endif %}
@@ -51,10 +51,10 @@
     </div>
   </div>
 
-  <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6">
+  <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6">
     <h2 class="font-semibold text-white mb-3">Matched Jobs</h2>
     {% if matches %}
-      <div class="divide-y divide-neutral-800">
+      <div class="divide-y divide-neutral-700">
         {% for m in matches %}
         <div class="py-3 flex items-center justify-between gap-4 text-sm">
           <div>
@@ -62,7 +62,7 @@
             <div class="text-xs text-neutral-400">{{ m.job.company_name }} • {{ m.job.location }}</div>
           </div>
           <div class="flex items-center gap-3 shrink-0">
-            <span class="px-2 py-0.5 rounded bg-neutral-800 text-neutral-200 text-xs">{{ "%.0f"|format(m.match_score) }}/100</span>
+            <span class="px-2 py-0.5 rounded bg-neutral-700 text-neutral-200 text-xs">{{ "%.0f"|format(m.match_score) }}/100</span>
             <a href="{{ m.job.apply_url }}" target="_blank" class="text-xs text-neutral-300 hover:text-white underline underline-offset-2">Open →</a>
           </div>
         </div>
@@ -73,13 +73,13 @@
     {% endif %}
   </section>
 
-  <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6">
+  <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6">
     <h2 class="font-semibold text-white mb-3">Recent Outreach Activity</h2>
     {% if events %}
-      <div class="divide-y divide-neutral-800 text-sm">
+      <div class="divide-y divide-neutral-700 text-sm">
         {% for e in events %}
         <div class="py-2 flex items-center justify-between gap-4">
-          <span class="text-neutral-200"><strong>{{ e.company_name }}</strong> — {{ e.target_name }} <span class="text-neutral-500 text-xs">({{ e.action_type }})</span></span>
+          <span class="text-neutral-200"><strong>{{ e.company_name }}</strong> — {{ e.target_name }} <span class="text-neutral-400 text-xs">({{ e.action_type }})</span></span>
           <span class="text-xs text-neutral-400">{{ e.status }}</span>
         </div>
         {% endfor %}

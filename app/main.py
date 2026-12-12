@@ -656,7 +656,7 @@ def cron_run(
     return {
         "ok": True,
         "new_jobs_ingested": new_jobs_ingested,
-        "scrape_errors": scrape_errors[:10],
+        "scrape_error_count": len(scrape_errors),
         "users_processed": len(users),
         "new_matches": matched_count,
         "digests_sent": digests_sent,

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if mode == 'register' %}Create Account{% else %}Sign In{% endif %} — {{ app_name }}{% endblock %}
 {% block content %}
-<div class="max-w-md mx-auto mt-14 bg-neutral-900 border border-neutral-800 rounded-2xl p-8">
+<div class="max-w-md mx-auto mt-14 bg-neutral-800 border border-neutral-700 rounded-2xl p-8">
   <h1 class="text-2xl font-semibold text-white mb-1">
     {% if mode == 'register' %}Join {{ app_name }}{% else %}Welcome back{% endif %}
   </h1>
@@ -18,25 +18,25 @@
     <div>
       <label class="block text-xs text-neutral-400 mb-1">Invite Code</label>
       <input name="invite_code" required placeholder="Ask Luc for your invite code"
-        class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-neutral-500 outline-none">
+        class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 focus:border-neutral-500 outline-none">
     </div>
     <div>
       <label class="block text-xs text-neutral-400 mb-1">Full Name</label>
       <input name="full_name" required placeholder="Your Name"
-        class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-neutral-500 outline-none">
+        class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 focus:border-neutral-500 outline-none">
     </div>
     {% endif %}
     <div>
       <label class="block text-xs text-neutral-400 mb-1">Email</label>
       <input type="email" name="email" required placeholder="you@example.com"
-        class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-neutral-500 outline-none">
+        class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 focus:border-neutral-500 outline-none">
     </div>
     <div>
       <label class="block text-xs text-neutral-400 mb-1">Password</label>
       <input type="password" name="password" required minlength="6"
-        class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-neutral-500 outline-none">
+        class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 focus:border-neutral-500 outline-none">
     </div>
-    <button class="w-full rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 py-2.5 text-sm font-semibold transition">
+    <button class="w-full rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 py-2.5 text-sm font-semibold transition">
       {% if mode == 'register' %}Create Account{% else %}Sign In{% endif %}
     </button>
   </form>

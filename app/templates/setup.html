@@ -4,12 +4,12 @@
 <div class="space-y-6">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
-      <p class="text-xs uppercase tracking-wider text-neutral-500 font-medium">Step 1 of 3</p>
+      <p class="text-xs uppercase tracking-wider text-neutral-400 font-medium">Step 1 of 3</p>
       <h1 class="text-2xl font-semibold text-white mt-0.5">Setup &amp; Connect Keys</h1>
       <p class="text-neutral-400 text-sm mt-1">Turn on the modules you want and add your own encrypted keys. Next, you'll complete the AI Consultation.</p>
     </div>
     {% if has_gemini and not onboarding_completed %}
-    <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">
+    <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">
       Next: AI Consultation →
     </a>
     {% endif %}
@@ -19,7 +19,7 @@
   <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3">
     <span>Settings saved.</span>
     {% if not onboarding_completed %}
-    <a href="/consult" class="px-3.5 py-1.5 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold">
+    <a href="/consult" class="px-3.5 py-1.5 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold">
       Continue to Step 2: AI Consultation →
     </a>
     {% endif %}
@@ -28,59 +28,59 @@
 
   <form method="post" action="/setup" class="space-y-6">
     <!-- Module Toggles -->
-    <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 space-y-4">
+    <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6 space-y-4">
       <h2 class="text-base font-semibold text-white">1. Choose Your Modules</h2>
       <div class="grid sm:grid-cols-2 gap-3 text-sm">
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700">
           <input type="checkbox" checked disabled class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">Job Discovery <span class="text-xs text-emerald-400 font-normal">(Always on, free)</span></div>
-            <div class="text-neutral-500 text-xs mt-0.5">Shared ATS scraper finds new openings daily.</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Shared ATS scraper finds new openings daily.</div>
           </div>
         </label>
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer hover:border-neutral-700 transition">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 cursor-pointer hover:border-neutral-600 transition">
           <input type="checkbox" name="enable_scoring" {% if profile.enable_scoring %}checked{% endif %} class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">AI Match Scoring</div>
-            <div class="text-neutral-500 text-xs mt-0.5">Uses your free Gemini key to score jobs against your profile.</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Uses your free Gemini key to score jobs against your profile.</div>
           </div>
         </label>
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer hover:border-neutral-700 transition">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 cursor-pointer hover:border-neutral-600 transition">
           <input type="checkbox" name="enable_linkedin_outreach" {% if profile.enable_linkedin_outreach %}checked{% endif %} class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">Auto-LinkedIn Outreach</div>
-            <div class="text-neutral-500 text-xs mt-0.5">Runs locally on your own PC via the runner (unlocked after Step 2).</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Runs locally on your own PC via the runner (unlocked after Step 2).</div>
           </div>
         </label>
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer hover:border-neutral-700 transition">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 cursor-pointer hover:border-neutral-600 transition">
           <input type="checkbox" name="enable_telegram" {% if profile.enable_telegram %}checked{% endif %} class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">Telegram Alerts</div>
-            <div class="text-neutral-500 text-xs mt-0.5">Optional daily match summaries on Telegram.</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Optional daily match summaries on Telegram.</div>
           </div>
         </label>
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer hover:border-neutral-700 transition">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 cursor-pointer hover:border-neutral-600 transition">
           <input type="checkbox" name="enable_email_outreach" {% if profile.enable_email_outreach %}checked{% endif %} class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">Email Digest / Cold Email</div>
-            <div class="text-neutral-500 text-xs mt-0.5">Uses your own Gmail App Password (setup guide below).</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Uses your own Gmail App Password (setup guide below).</div>
           </div>
         </label>
-        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 cursor-pointer hover:border-neutral-700 transition">
+        <label class="flex items-start gap-3 p-3.5 rounded-xl bg-neutral-900 border border-neutral-700 cursor-pointer hover:border-neutral-600 transition">
           <input type="checkbox" name="enable_auto_audit" {% if profile.enable_auto_audit %}checked{% endif %} class="mt-1 accent-neutral-200">
           <div>
             <div class="font-medium text-neutral-100">Self-Healing AI Audit</div>
-            <div class="text-neutral-500 text-xs mt-0.5">Periodically catches false positives &amp; missed roles.</div>
+            <div class="text-neutral-400 text-xs mt-0.5">Periodically catches false positives &amp; missed roles.</div>
           </div>
         </label>
       </div>
     </section>
 
     <!-- Guided BYOK Keys -->
-    <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 space-y-4">
+    <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6 space-y-4">
       <h2 class="text-base font-semibold text-white">2. Connect Your Own Free Keys (Encrypted)</h2>
 
-      <div class="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+      <div class="p-4 rounded-xl bg-neutral-900 border border-neutral-700 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="font-medium text-sm text-white">Gemini API Key {% if has_gemini %}<span class="text-emerald-400 text-xs ml-1 font-normal">Saved ✓</span>{% endif %}</span>
           <a href="https://aistudio.google.com/apikey" target="_blank" class="text-xs text-neutral-300 hover:text-white underline underline-offset-2">Get free key at Google AI Studio →</a>
@@ -88,14 +88,14 @@
         <p class="text-xs text-neutral-400">Open Google AI Studio → click <strong class="text-neutral-200">Create API key</strong> → copy &amp; paste below. Leave blank to keep your saved key.</p>
         <div class="flex gap-2">
           <input id="geminiKeyInput" name="gemini_api_key" type="password" placeholder="AIza..."
-            class="flex-1 rounded-lg bg-neutral-900 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
-          <button type="button" onclick="testGemini()" class="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">Test Key</button>
+            class="flex-1 rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
+          <button type="button" onclick="testGemini()" class="px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">Test Key</button>
         </div>
         <div id="geminiTestResult" class="text-xs"></div>
       </div>
 
       <div class="grid sm:grid-cols-2 gap-4">
-        <div class="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+        <div class="p-4 rounded-xl bg-neutral-900 border border-neutral-700 space-y-2.5">
           <div class="font-medium text-sm text-white">Telegram Alerts (Optional) {% if has_telegram %}<span class="text-emerald-400 text-xs ml-1 font-normal">Saved ✓</span>{% endif %}</div>
           <ol class="text-xs text-neutral-400 list-decimal list-inside space-y-0.5">
             <li>Message <strong class="text-neutral-200">@BotFather</strong> → send <code class="text-neutral-200">/newbot</code>.</li>
@@ -103,17 +103,17 @@
             <li>Click <strong class="text-neutral-200">Find Chat ID</strong>, then <strong class="text-neutral-200">Test Telegram</strong>.</li>
           </ol>
           <input id="tgTokenInput" name="telegram_bot_token" type="password" placeholder="Bot token (leave blank to keep saved)"
-            class="w-full rounded-lg bg-neutral-900 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
           <input id="tgChatIdInput" name="telegram_chat_id" value="{{ integration.telegram_chat_id or '' }}" placeholder="Chat ID"
-            class="w-full rounded-lg bg-neutral-900 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
           <div class="flex gap-2">
-            <button type="button" onclick="findTelegramChatId()" class="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">Find Chat ID</button>
-            <button type="button" onclick="testTelegram()" class="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">Test Telegram</button>
+            <button type="button" onclick="findTelegramChatId()" class="px-3 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">Find Chat ID</button>
+            <button type="button" onclick="testTelegram()" class="px-3 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">Test Telegram</button>
           </div>
           <div id="tgTestResult" class="text-xs"></div>
         </div>
 
-        <div class="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+        <div class="p-4 rounded-xl bg-neutral-900 border border-neutral-700 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-medium text-sm text-white">Gmail Alerts (Optional) {% if has_smtp %}<span class="text-emerald-400 text-xs ml-1 font-normal">Saved ✓</span>{% endif %}</span>
             <a href="https://myaccount.google.com/apppasswords" target="_blank" class="text-xs text-neutral-300 hover:text-white underline underline-offset-2">Open App Passwords →</a>
@@ -124,29 +124,29 @@
             <li>Paste the <strong class="text-neutral-200">16-character</strong> code below (never your regular Gmail password).</li>
           </ol>
           <input name="smtp_email" type="email" value="{{ integration.smtp_email or '' }}" placeholder="you@gmail.com"
-            class="w-full rounded-lg bg-neutral-900 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
           <input name="smtp_app_password" type="password" placeholder="xxxx xxxx xxxx xxxx (leave blank to keep saved)"
-            class="w-full rounded-lg bg-neutral-900 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-800 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
         </div>
       </div>
     </section>
 
     <!-- Resume Upload + Link & Auto-LinkedIn Settings -->
-    <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6 space-y-4">
+    <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6 space-y-4">
       <h2 class="text-base font-semibold text-white">3. Resume &amp; Outreach Limits</h2>
 
-      <div class="p-4 rounded-xl bg-neutral-950 border border-neutral-800 space-y-3">
+      <div class="p-4 rounded-xl bg-neutral-900 border border-neutral-700 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div class="font-medium text-sm text-white">Resume PDF Upload</div>
             <div class="text-xs text-neutral-400">Used automatically during your AI Consultation to extract skills &amp; experience.</div>
           </div>
-          <label class="cursor-pointer px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-medium transition">
+          <label class="cursor-pointer px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-100 text-xs font-medium transition">
             Upload PDF
             <input type="file" accept=".pdf" class="hidden" onchange="uploadSetupResume(this)">
           </label>
         </div>
-        <div id="setupResumeStatus" class="text-xs {% if has_resume %}text-emerald-400{% else %}text-neutral-500{% endif %}">
+        <div id="setupResumeStatus" class="text-xs {% if has_resume %}text-emerald-400{% else %}text-neutral-400{% endif %}">
           {% if has_resume %}✓ Resume PDF uploaded and ready for AI Consultation.{% else %}No PDF uploaded yet (optional).{% endif %}
         </div>
       </div>
@@ -155,39 +155,39 @@
         <div class="sm:col-span-2">
           <label class="block text-xs text-neutral-400 mb-1">Shareable Resume Link (optional — included in LinkedIn referral DMs)</label>
           <input name="resume_url" value="{{ profile.resume_url }}" placeholder="https://drive.google.com/file/d/..."
-            class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white placeholder-neutral-400 outline-none focus:border-neutral-500">
         </div>
         <div>
           <label class="block text-xs text-neutral-400 mb-1">Daily DM Limit</label>
           <input name="daily_message_limit" type="number" min="1" max="100" value="{{ profile.daily_message_limit }}"
-            class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
         </div>
         <div>
           <label class="block text-xs text-neutral-400 mb-1">Daily Connection Limit</label>
           <input name="daily_connection_limit" type="number" min="1" max="100" value="{{ profile.daily_connection_limit }}"
-            class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
         </div>
         <div>
           <label class="block text-xs text-neutral-400 mb-1">Cooldown Days Between Messages</label>
           <input name="cooldown_days" type="number" min="1" max="60" value="{{ profile.cooldown_days }}"
-            class="w-full rounded-lg bg-neutral-950 border border-neutral-800 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
+            class="w-full rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm text-white outline-none focus:border-neutral-500">
         </div>
       </div>
     </section>
 
     <div class="flex flex-wrap items-center gap-3">
-      <button class="px-6 py-2.5 rounded-xl bg-neutral-100 hover:bg-white text-neutral-950 text-sm font-semibold transition">Save Settings</button>
+      <button class="px-6 py-2.5 rounded-xl bg-neutral-100 hover:bg-white text-neutral-900 text-sm font-semibold transition">Save Settings</button>
       {% if has_gemini and not onboarding_completed %}
-      <a href="/consult" class="px-5 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-sm font-medium transition">Skip to Step 2: AI Consultation →</a>
+      <a href="/consult" class="px-5 py-2.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-neutral-100 text-sm font-medium transition">Skip to Step 2: AI Consultation →</a>
       {% endif %}
     </div>
   </form>
 
   <!-- Step 3 Runner Section (locked until AI Consultation is completed) -->
-  <section class="bg-neutral-900 border border-neutral-800 rounded-2xl p-6">
+  <section class="bg-neutral-800 border border-neutral-700 rounded-2xl p-6">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <div class="text-xs uppercase tracking-wider text-neutral-500 font-medium">Step 3</div>
+        <div class="text-xs uppercase tracking-wider text-neutral-400 font-medium">Step 3</div>
         <h2 class="text-base font-semibold text-white mt-0.5">Local Auto-LinkedIn Runner</h2>
         {% if onboarding_completed %}
         <p class="text-xs text-neutral-400 mt-1">Your profile is ready! Download the runner, unzip it, and double-click <code class="text-neutral-200">runner\Start_Outreach.bat</code>.</p>
@@ -197,15 +197,15 @@
       </div>
       {% if onboarding_completed %}
       <div class="flex flex-wrap gap-2">
-        <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-semibold transition">
+        <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">
           Download Runner (.zip)
         </a>
-        <a href="/api/runner/config-download" class="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium transition">
+        <a href="/api/runner/config-download" class="px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-200 text-xs font-medium transition">
           Config Only (.json)
         </a>
       </div>
       {% else %}
-      <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-medium transition">
+      <a href="/consult" class="px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-100 text-xs font-medium transition">
         Go to Step 2: AI Consultation →
       </a>
       {% endif %}
