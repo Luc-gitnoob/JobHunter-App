@@ -2,9 +2,13 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+import io
 import json
 from pathlib import Path
 from typing import Optional
+import zipfile
+
+import httpx
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -13,7 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.config import APP_NAME, CRON_SECRET, INVITE_CODE, SCORING_MODEL, SECRET_KEY, UPLOADS_DIR
+from app.config import APP_NAME, BASE_DIR, CRON_SECRET, INVITE_CODE, SCORING_MODEL, SECRET_KEY, UPLOADS_DIR
 from app.consult import extract_resume_text, run_consultation_turn
 from core.ingestion.ats_poller import poll_all_ats
 from core.notifications.digest import format_digest_text, send_email_digest, send_telegram_digest
@@ -178,6 +182,7 @@ def setup_page(request: Request, db: Session = Depends(get_db)):
             "app_name": APP_NAME,
             "user": user,
             "profile": user.profile,
+            "integration": user.integrations,
             "has_gemini": bool(user.integrations and user.integrations.gemini_api_key_enc),
             "has_telegram": bool(user.integrations and user.integrations.telegram_bot_token_enc),
             "has_smtp": bool(user.integrations and user.integrations.smtp_app_password_enc),
@@ -254,12 +259,81 @@ def test_gemini_key(body: KeyTestRequest, request: Request, db: Session = Depend
         return JSONResponse({"ok": False, "error": str(e)[:200]}, status_code=400)
 
 
+def _public_base_url(request: Request) -> str:
+    """Respect X-Forwarded-Proto/Host when running behind Render's reverse proxy."""
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    if proto and host:
+        return f"{proto}://{host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+class TelegramTestRequest(BaseModel):
+    bot_token: str = ""
+    chat_id: str = ""
+
+
+@app.post("/api/telegram/get-chat-id")
+def telegram_get_chat_id(body: TelegramTestRequest, request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    token = body.bot_token.strip() or decrypt_secret(user.integrations.telegram_bot_token_enc)
+    if not token:
+        return JSONResponse({"ok": False, "error": "Enter your Telegram bot token first."}, status_code=400)
+    try:
+        resp = httpx.get(f"https://api.telegram.org/bot{token}/getUpdates", timeout=10)
+        data = resp.json()
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": f"Could not reach Telegram: {e}"}, status_code=502)
+    if not data.get("ok"):
+        return JSONResponse(
+            {"ok": False, "error": data.get("description", "Invalid bot token.")},
+            status_code=400,
+        )
+    results = data.get("result") or []
+    for item in reversed(results):
+        msg = item.get("message") or item.get("edited_message") or item.get("my_chat_member") or {}
+        chat = msg.get("chat") or {}
+        if chat.get("id") is not None:
+            chat_id = str(chat["id"])
+            label = chat.get("username") or chat.get("first_name") or chat.get("title") or chat_id
+            return {"ok": True, "chat_id": chat_id, "label": label}
+    return JSONResponse(
+        {
+            "ok": False,
+            "error": "No messages found yet. Open your bot in Telegram, press Start (or send 'hi'), then click Find Chat ID again.",
+        },
+        status_code=404,
+    )
+
+
+@app.post("/api/test-telegram")
+def test_telegram(body: TelegramTestRequest, request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    token = body.bot_token.strip() or decrypt_secret(user.integrations.telegram_bot_token_enc)
+    chat_id = body.chat_id.strip() or (user.integrations.telegram_chat_id or "").strip()
+    if not token or not chat_id:
+        return JSONResponse(
+            {"ok": False, "error": "Enter both a Telegram bot token and Chat ID."},
+            status_code=400,
+        )
+    ok = send_telegram_digest(
+        token,
+        chat_id,
+        f"✅ {APP_NAME} test alert connected for {user.full_name}!",
+    )
+    if ok:
+        return {"ok": True, "message": "Test message sent! Check Telegram."}
+    return JSONResponse(
+        {"ok": False, "error": "Telegram rejected the message. Double-check your token, Chat ID, and make sure you pressed Start in your bot."},
+        status_code=400,
+    )
+
+
 @app.get("/api/runner/config-download")
 def download_runner_config(request: Request, db: Session = Depends(get_db)):
     user = _require_user(request, db)
-    base_url = str(request.base_url).rstrip("/")
     payload = {
-        "server_url": base_url,
+        "server_url": _public_base_url(request),
         "runner_token": user.runner_token,
         "user_email": user.email,
     }
@@ -267,6 +341,50 @@ def download_runner_config(request: Request, db: Session = Depends(get_db)):
         content=json.dumps(payload, indent=2),
         media_type="application/json",
         headers={"Content-Disposition": 'attachment; filename="runner_config.json"'},
+    )
+
+
+@app.get("/api/runner/package-download")
+def download_runner_package(request: Request, db: Session = Depends(get_db)):
+    """Download a ready-to-run zip containing the local runner + pre-filled runner_config.json."""
+    user = _require_user(request, db)
+    config_payload = {
+        "server_url": _public_base_url(request),
+        "runner_token": user.runner_token,
+        "user_email": user.email,
+    }
+    files_to_include = [
+        "runner/__init__.py",
+        "runner/run_outreach.py",
+        "runner/linkedin_browser.py",
+        "runner/requirements.txt",
+        "runner/Start_Outreach.bat",
+        "core/outreach/__init__.py",
+        "core/outreach/message_templates.py",
+    ]
+    readme = (
+        f"{APP_NAME} — Local Auto-LinkedIn Runner\n"
+        "=========================================\n\n"
+        "1. Unzip this folder anywhere on your PC (e.g. Desktop\\JobHunter-Runner).\n"
+        "2. Make sure Python 3.11+ is installed.\n"
+        "3. Double-click runner\\Start_Outreach.bat.\n\n"
+        "First run installs Playwright + Chromium automatically and opens Chrome\n"
+        "so you can log into LinkedIn once. Keep runner_config.json private —\n"
+        "it contains your personal runner token.\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("core/__init__.py", "")
+        zf.writestr("runner/runner_config.json", json.dumps(config_payload, indent=2))
+        zf.writestr("README.txt", readme)
+        for rel in files_to_include:
+            full = BASE_DIR / rel
+            if full.exists():
+                zf.write(full, arcname=rel)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="jobhunter-runner.zip"'},
     )
 
 

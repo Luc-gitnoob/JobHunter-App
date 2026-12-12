@@ -84,16 +84,21 @@
       <div class="grid sm:grid-cols-2 gap-4">
         <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
           <div class="font-medium text-sm">Telegram Alerts (Optional) {% if has_telegram %}<span class="text-emerald-400 text-xs ml-1">Saved ✓</span>{% endif %}</div>
-          <p class="text-xs text-slate-400">Message <strong>@BotFather</strong> → <code>/newbot</code> → paste token below.</p>
-          <input name="telegram_bot_token" type="password" placeholder="Bot token"
+          <p class="text-xs text-slate-400">Message <strong>@BotFather</strong> → <code>/newbot</code> → paste token below, press Start in your new bot, then click Find Chat ID.</p>
+          <input id="tgTokenInput" name="telegram_bot_token" type="password" placeholder="Bot token (leave blank to keep saved)"
             class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
-          <input name="telegram_chat_id" placeholder="Chat ID"
+          <input id="tgChatIdInput" name="telegram_chat_id" value="{{ integration.telegram_chat_id or '' }}" placeholder="Chat ID"
             class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
+          <div class="flex gap-2">
+            <button type="button" onclick="findTelegramChatId()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">Find Chat ID</button>
+            <button type="button" onclick="testTelegram()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">Test Telegram</button>
+          </div>
+          <div id="tgTestResult" class="text-xs"></div>
         </div>
         <div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
           <div class="font-medium text-sm">Gmail Cold Email (Optional) {% if has_smtp %}<span class="text-emerald-400 text-xs ml-1">Saved ✓</span>{% endif %}</div>
           <p class="text-xs text-slate-400">Use a <strong>Gmail App Password</strong> (not your real password).</p>
-          <input name="smtp_email" type="email" placeholder="you@gmail.com"
+          <input name="smtp_email" type="email" value="{{ integration.smtp_email or '' }}" placeholder="you@gmail.com"
             class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
           <input name="smtp_app_password" type="password" placeholder="16-char App Password"
             class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm outline-none focus:border-indigo-500">
@@ -105,9 +110,14 @@
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-lg font-semibold">3. Auto-LinkedIn Settings &amp; Local Runner</h2>
-        <a href="/api/runner/config-download" class="px-4 py-2 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 text-xs font-medium">
-          Download runner_config.json
-        </a>
+        <div class="flex flex-wrap gap-2">
+          <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">
+            Download Runner (.zip)
+          </a>
+          <a href="/api/runner/config-download" class="px-4 py-2 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 text-xs font-medium">
+            Config Only (.json)
+          </a>
+        </div>
       </div>
       <div class="grid sm:grid-cols-2 gap-4 text-sm">
         <div class="sm:col-span-2">
@@ -154,6 +164,48 @@ async function testGemini() {
     out.className = 'text-xs text-emerald-400';
   } else {
     out.textContent = '❌ ' + (data.error || 'Key check failed');
+    out.className = 'text-xs text-rose-400';
+  }
+}
+
+async function findTelegramChatId() {
+  const out = document.getElementById('tgTestResult');
+  out.textContent = 'Looking up Chat ID...';
+  out.className = 'text-xs text-slate-400';
+  const bot_token = document.getElementById('tgTokenInput').value;
+  const res = await fetch('/api/telegram/get-chat-id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bot_token })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    document.getElementById('tgChatIdInput').value = data.chat_id;
+    out.textContent = '✅ Found Chat ID for ' + data.label + ': ' + data.chat_id + ' (click Save Settings to keep it)';
+    out.className = 'text-xs text-emerald-400';
+  } else {
+    out.textContent = '❌ ' + (data.error || 'Could not find Chat ID');
+    out.className = 'text-xs text-rose-400';
+  }
+}
+
+async function testTelegram() {
+  const out = document.getElementById('tgTestResult');
+  out.textContent = 'Sending test alert...';
+  out.className = 'text-xs text-slate-400';
+  const bot_token = document.getElementById('tgTokenInput').value;
+  const chat_id = document.getElementById('tgChatIdInput').value;
+  const res = await fetch('/api/test-telegram', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bot_token, chat_id })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    out.textContent = '✅ ' + data.message;
+    out.className = 'text-xs text-emerald-400';
+  } else {
+    out.textContent = '❌ ' + (data.error || 'Telegram test failed');
     out.className = 'text-xs text-rose-400';
   }
 }
