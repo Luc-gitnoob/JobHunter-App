@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.outreach.message_templates import generate_linkedin_message
+from core.outreach.message_templates import generate_followup_bump, generate_linkedin_message
 from runner.linkedin_browser import LinkedInBrowser
 
 CONFIG_FILE = Path(__file__).resolve().parent / "runner_config.json"
@@ -59,6 +59,7 @@ async def run_async() -> None:
         daily_connection_limit=int(settings.get("daily_connection_limit", 30)),
     )
     events: list[dict] = []
+    unread_threads: list[dict] = []
     await browser.start()
     try:
         if not await browser.ensure_logged_in():
@@ -101,18 +102,34 @@ async def run_async() -> None:
                     is_warm=True,
                     variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
                 )
-                status = await browser.send_message(person["profile_url"], msg, warm_message=warm_msg)
+                followup_msg = generate_followup_bump(
+                    first_name=first_name,
+                    company=company,
+                    job_title=job["title"],
+                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                )
+                status = await browser.send_message(
+                    person["profile_url"],
+                    msg,
+                    warm_message=warm_msg,
+                    followup_message=followup_msg,
+                )
                 if status == "cap_reached":
                     break
+                details = (
+                    "followup_bump" if status == "sent_followup"
+                    else ("replied_in_prior_chat" if status == "sent_warm" else "")
+                )
                 events.append({
                     "job_id": job["job_id"],
                     "company_name": company,
                     "target_name": person["name"],
                     "target_url": person["profile_url"],
                     "action_type": "referral_message",
-                    "status": "sent" if status in ("sent", "sent_warm") else status,
+                    "status": "sent" if status in ("sent", "sent_warm", "sent_followup") else status,
+                    "details": details,
                 })
-                if status in ("sent", "sent_warm"):
+                if status in ("sent", "sent_warm", "sent_followup"):
                     sent_any = True
 
             if not sent_any:
@@ -131,13 +148,19 @@ async def run_async() -> None:
                         "action_type": "connect_request",
                         "status": status,
                     })
+        unread_threads = await browser.check_inbox_for_unread()
     finally:
         await browser.close()
 
-    if events:
-        rep = httpx.post(f"{server_url}/api/runner/report", headers=headers, json={"events": events}, timeout=30)
+    if events or unread_threads:
+        rep = httpx.post(
+            f"{server_url}/api/runner/report",
+            headers=headers,
+            json={"events": events, "unread_threads": unread_threads},
+            timeout=30,
+        )
         rep.raise_for_status()
-        print(f"\nSynced {len(events)} outreach event(s) back to dashboard!")
+        print(f"\nSynced {len(events)} outreach event(s) and {len(unread_threads)} unread thread(s) back to dashboard!")
 
 
 def main() -> None:

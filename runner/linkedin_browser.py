@@ -33,6 +33,7 @@ SELECTORS = {
     "close_overlay_button": '.msg-overlay-conversation-bubble button[aria-label*="Close" i]',
     "connect_button": 'main button:text-is("Connect"):visible, main button[aria-label*="Invite"][aria-label*="connect" i]:visible',
     "send_invite_button": 'button:text-is("Send without a note"):visible, [role="dialog"] button:text-is("Send"):visible',
+    "inbox_unread_thread": "li.msg-conversation-listitem--unread",
 }
 
 
@@ -164,7 +165,13 @@ class LinkedInBrowser:
             pass
         return "new"
 
-    async def send_message(self, profile_url: str, message: str, warm_message: Optional[str] = None) -> str:
+    async def send_message(
+        self,
+        profile_url: str,
+        message: str,
+        warm_message: Optional[str] = None,
+        followup_message: Optional[str] = None,
+    ) -> str:
         if self.messages_sent_today >= self.daily_message_limit:
             return "cap_reached"
         await self.page.goto(profile_url, wait_until="domcontentloaded")
@@ -178,11 +185,16 @@ class LinkedInBrowser:
             return "failed"
 
         state = await self.inspect_chat_history()
+        sent_as_followup = False
         if state == "no_reply":
-            await self._close_overlays()
-            return "no_reply"
-
-        final_msg = warm_message if (state == "replied" and warm_message) else message
+            if followup_message:
+                final_msg = followup_message
+                sent_as_followup = True
+            else:
+                await self._close_overlays()
+                return "no_reply"
+        else:
+            final_msg = warm_message if (state == "replied" and warm_message) else message
         try:
             await msg_box.click()
             await msg_box.fill(final_msg)
@@ -190,10 +202,25 @@ class LinkedInBrowser:
             await self.page.locator(SELECTORS["send_message_button"]).last.click(timeout=5000)
             self.messages_sent_today += 1
             await self._close_overlays()
-            return "sent_warm" if state == "replied" else "sent"
+            return "sent_followup" if sent_as_followup else ("sent_warm" if state == "replied" else "sent")
         except Exception:
             await self._close_overlays()
             return "failed"
+
+    async def check_inbox_for_unread(self) -> list[dict]:
+        """List unread LinkedIn messaging thread previews for reply syncing."""
+        await self.page.goto("https://www.linkedin.com/messaging/", wait_until="domcontentloaded")
+        await self._random_delay()
+        threads = await self.page.query_selector_all(SELECTORS["inbox_unread_thread"])
+        unread = []
+        for thread in threads[:15]:
+            try:
+                text = (await thread.inner_text()).strip()
+                if text:
+                    unread.append({"preview": text})
+            except Exception:
+                continue
+        return unread
 
     async def send_connection_request(self, profile_url: str) -> str:
         if self.connections_sent_today >= self.daily_connection_limit:

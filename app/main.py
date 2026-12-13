@@ -801,6 +801,7 @@ class RunnerEvent(BaseModel):
 
 class RunnerReport(BaseModel):
     events: list[RunnerEvent] = []
+    unread_threads: list[dict] = []
 
 
 @app.post("/api/runner/report")
@@ -825,6 +826,17 @@ def runner_report(
                 details=ev.details,
             )
         )
+        if ev.job_id and ev.action_type == "referral_message" and ev.status == "sent":
+            match = (
+                db.query(UserJobMatch)
+                .filter(UserJobMatch.user_id == user.id, UserJobMatch.job_id == ev.job_id)
+                .first()
+            )
+            if match:
+                if match.status == "queued":
+                    match.status = "contacted"
+                match.outreach_attempts = (match.outreach_attempts or 0) + 1
+
         if ev.target_url:
             conn = (
                 db.query(LinkedInConnection)
@@ -843,9 +855,57 @@ def runner_report(
                 )
                 db.add(conn)
             conn.last_contacted_at = now
-            conn.cooldown_until = now + timedelta(days=prof.cooldown_days)
-            if ev.action_type == "referral_message" and ev.status == "sent":
+            if ev.details == "replied_in_prior_chat":
+                conn.total_responses = (conn.total_responses or 0) + 1
+                conn.cooldown_until = None
+            elif ev.action_type == "referral_message" and ev.status == "sent":
                 conn.total_messages_sent = (conn.total_messages_sent or 0) + 1
+                # First unanswered DM -> 5-day cooldown before gentle follow-up bump; after that -> configured cooldown
+                wait_days = 5 if conn.total_messages_sent == 1 else prof.cooldown_days
+                conn.cooldown_until = now + timedelta(days=wait_days)
+            else:
+                conn.cooldown_until = now + timedelta(days=prof.cooldown_days)
         recorded += 1
+
+    # Sync unread inbox reply previews back into DB so responders are marked warm & skip Direct Apply escalation
+    replies_synced = 0
+    if report.unread_threads:
+        contacted = (
+            db.query(LinkedInConnection)
+            .filter(
+                LinkedInConnection.user_id == user.id,
+                LinkedInConnection.total_messages_sent > 0,
+            )
+            .all()
+        )
+        for thread in report.unread_threads:
+            preview = (thread.get("preview") or "").strip()
+            preview_l = preview.lower()
+            if not preview_l:
+                continue
+            for conn in contacted:
+                name_l = (conn.full_name or "").strip().lower()
+                if len(name_l) < 4 or name_l not in preview_l:
+                    continue
+                latest = (
+                    db.query(OutreachEvent)
+                    .filter(
+                        OutreachEvent.user_id == user.id,
+                        OutreachEvent.target_name == conn.full_name,
+                        OutreachEvent.action_type == "referral_message",
+                        OutreachEvent.status == "sent",
+                    )
+                    .order_by(OutreachEvent.created_at.desc())
+                    .first()
+                )
+                if not latest:
+                    continue
+                latest.status = "responded"
+                latest.details = preview[:200]
+                conn.total_responses = (conn.total_responses or 0) + 1
+                conn.cooldown_until = None
+                replies_synced += 1
+                break
+
     db.commit()
-    return {"ok": True, "recorded": recorded}
+    return {"ok": True, "recorded": recorded, "replies_synced": replies_synced}
