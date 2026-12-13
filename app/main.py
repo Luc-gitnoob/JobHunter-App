@@ -4,13 +4,14 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import io
 import json
+import logging
 from pathlib import Path
 from typing import Optional
 import zipfile
 
 import httpx
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -26,6 +27,7 @@ from app.models import (
     Job,
     LinkedInConnection,
     OutreachEvent,
+    SessionLocal,
     User,
     UserIntegration,
     UserJobMatch,
@@ -553,114 +555,136 @@ def consult_chat(body: ConsultMessage, request: Request, db: Session = Depends(g
 # ---------------------------------------------------------------------------
 
 
+logger = logging.getLogger(__name__)
+
+
+def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
+    db = SessionLocal()
+    try:
+        new_jobs_ingested = 0
+        scrape_errors: list[str] = []
+        if not skip_scrape:
+            scraped, scrape_errors = poll_all_ats()
+            existing_keys = {
+                (row[0], row[1]) for row in db.query(Job.source, Job.external_id).all()
+            }
+            for item in scraped:
+                ext_id = str(item.get("external_id") or "")[:500]
+                src = str(item.get("source") or "")[:64]
+                key = (src, ext_id)
+                if key in existing_keys:
+                    continue
+                db.add(
+                    Job(
+                        external_id=ext_id,
+                        source=src,
+                        company_name=str(item.get("company_name") or "")[:255],
+                        title=str(item.get("title") or ""),
+                        location=str(item.get("location") or ""),
+                        apply_url=str(item.get("apply_url") or ""),
+                        description=str(item.get("description") or ""),
+                    )
+                )
+                existing_keys.add(key)
+                new_jobs_ingested += 1
+            db.commit()
+
+        recent_jobs = db.query(Job).order_by(Job.discovered_at.desc()).limit(150).all()
+        users = db.query(User).all()
+        matched_count = 0
+        digests_sent = 0
+
+        for u in users:
+            prof = u.profile
+            integ = u.integrations
+            if not prof or not prof.enable_discovery:
+                continue
+            api_key = decrypt_secret(integ.gemini_api_key_enc) if (integ and prof.enable_scoring) else None
+            existing_job_ids = {
+                row[0]
+                for row in db.query(UserJobMatch.job_id).filter(UserJobMatch.user_id == u.id).all()
+            }
+            user_new_matches: list[dict] = []
+            for job in recent_jobs:
+                if job.id in existing_job_ids:
+                    continue
+                try:
+                    score, reason = score_job_for_user(api_key, prof, job, model=SCORING_MODEL)
+                except Exception:
+                    score, reason = score_job_for_user(None, prof, job)
+                if score >= 60:
+                    db.add(
+                        UserJobMatch(
+                            user_id=u.id,
+                            job_id=job.id,
+                            match_score=score,
+                            match_reason=reason,
+                            status="queued",
+                        )
+                    )
+                    user_new_matches.append({
+                        "company": job.company_name,
+                        "title": job.title,
+                        "location": job.location,
+                        "apply_url": job.apply_url,
+                        "match_score": score,
+                    })
+                    matched_count += 1
+
+            if user_new_matches and integ:
+                user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
+                digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
+                if prof.enable_telegram and integ.telegram_bot_token_enc and integ.telegram_chat_id:
+                    tok = decrypt_secret(integ.telegram_bot_token_enc)
+                    if tok and send_telegram_digest(tok, integ.telegram_chat_id, digest_text):
+                        digests_sent += 1
+                if prof.enable_email_outreach and integ.smtp_email and integ.smtp_app_password_enc:
+                    pw = decrypt_secret(integ.smtp_app_password_enc)
+                    if pw and send_email_digest(
+                        integ.smtp_host or "smtp.gmail.com",
+                        integ.smtp_port or 587,
+                        integ.smtp_email,
+                        pw,
+                        u.email,
+                        f"{APP_NAME}: {len(user_new_matches)} new job match(es)",
+                        digest_text,
+                    ):
+                        digests_sent += 1
+
+        db.commit()
+        summary = {
+            "ok": True,
+            "new_jobs_ingested": new_jobs_ingested,
+            "scrape_error_count": len(scrape_errors),
+            "users_processed": len(users),
+            "new_matches": matched_count,
+            "digests_sent": digests_sent,
+        }
+        logger.info("Cron pipeline complete: %s", summary)
+        return summary
+    except Exception:
+        db.rollback()
+        logger.exception("Cron pipeline failed")
+        raise
+    finally:
+        db.close()
+
+
 @app.post("/api/cron/run")
 def cron_run(
+    background_tasks: BackgroundTasks,
     skip_scrape: bool = False,
+    sync: bool = False,
     x_cron_secret: Optional[str] = Header(default=None),
-    db: Session = Depends(get_db),
 ):
     if not CRON_SECRET or x_cron_secret != CRON_SECRET:
         raise HTTPException(status_code=403, detail="Invalid or missing X-Cron-Secret")
 
-    new_jobs_ingested = 0
-    scrape_errors: list[str] = []
-    if not skip_scrape:
-        scraped, scrape_errors = poll_all_ats()
-        existing_keys = {
-            (row[0], row[1]) for row in db.query(Job.source, Job.external_id).all()
-        }
-        for item in scraped:
-            ext_id = str(item.get("external_id") or "")[:500]
-            src = str(item.get("source") or "")[:64]
-            key = (src, ext_id)
-            if key in existing_keys:
-                continue
-            db.add(
-                Job(
-                    external_id=ext_id,
-                    source=src,
-                    company_name=str(item.get("company_name") or "")[:255],
-                    title=str(item.get("title") or ""),
-                    location=str(item.get("location") or ""),
-                    apply_url=str(item.get("apply_url") or ""),
-                    description=str(item.get("description") or ""),
-                )
-            )
-            existing_keys.add(key)
-            new_jobs_ingested += 1
-        db.commit()
+    if sync:
+        return _execute_cron_pipeline(skip_scrape=skip_scrape)
 
-    recent_jobs = db.query(Job).order_by(Job.discovered_at.desc()).limit(150).all()
-    users = db.query(User).all()
-    matched_count = 0
-    digests_sent = 0
-
-    for u in users:
-        prof = u.profile
-        integ = u.integrations
-        if not prof or not prof.enable_discovery:
-            continue
-        api_key = decrypt_secret(integ.gemini_api_key_enc) if (integ and prof.enable_scoring) else None
-        existing_job_ids = {
-            row[0]
-            for row in db.query(UserJobMatch.job_id).filter(UserJobMatch.user_id == u.id).all()
-        }
-        user_new_matches: list[dict] = []
-        for job in recent_jobs:
-            if job.id in existing_job_ids:
-                continue
-            try:
-                score, reason = score_job_for_user(api_key, prof, job, model=SCORING_MODEL)
-            except Exception:
-                score, reason = score_job_for_user(None, prof, job)
-            if score >= 60:
-                db.add(
-                    UserJobMatch(
-                        user_id=u.id,
-                        job_id=job.id,
-                        match_score=score,
-                        match_reason=reason,
-                        status="queued",
-                    )
-                )
-                user_new_matches.append({
-                    "company": job.company_name,
-                    "title": job.title,
-                    "location": job.location,
-                    "apply_url": job.apply_url,
-                    "match_score": score,
-                })
-                matched_count += 1
-
-        if user_new_matches and integ:
-            user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
-            digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
-            if prof.enable_telegram and integ.telegram_bot_token_enc and integ.telegram_chat_id:
-                tok = decrypt_secret(integ.telegram_bot_token_enc)
-                if tok and send_telegram_digest(tok, integ.telegram_chat_id, digest_text):
-                    digests_sent += 1
-            if prof.enable_email_outreach and integ.smtp_email and integ.smtp_app_password_enc:
-                pw = decrypt_secret(integ.smtp_app_password_enc)
-                if pw and send_email_digest(
-                    integ.smtp_host or "smtp.gmail.com",
-                    integ.smtp_port or 587,
-                    integ.smtp_email,
-                    pw,
-                    u.email,
-                    f"{APP_NAME}: {len(user_new_matches)} new job match(es)",
-                    digest_text,
-                ):
-                    digests_sent += 1
-
-    db.commit()
-    return {
-        "ok": True,
-        "new_jobs_ingested": new_jobs_ingested,
-        "scrape_error_count": len(scrape_errors),
-        "users_processed": len(users),
-        "new_matches": matched_count,
-        "digests_sent": digests_sent,
-    }
+    background_tasks.add_task(_execute_cron_pipeline, skip_scrape=skip_scrape)
+    return {"ok": True, "status": "started"}
 
 
 # ---------------------------------------------------------------------------
