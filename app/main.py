@@ -631,9 +631,59 @@ def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
                     })
                     matched_count += 1
 
-            if user_new_matches and integ:
+            # Escalate jobs where referral DMs or connect requests went unanswered >= direct_apply_after_days
+            direct_apply_days = max(1, int(prof.direct_apply_after_days or 3))
+            da_cutoff = datetime.now(timezone.utc) - timedelta(days=direct_apply_days)
+            stale_matches = (
+                db.query(UserJobMatch)
+                .filter(
+                    UserJobMatch.user_id == u.id,
+                    UserJobMatch.status.in_(["queued", "contacted"]),
+                )
+                .all()
+            )
+            direct_apply_list: list[dict] = []
+            for sm in stale_matches:
+                evs = (
+                    db.query(OutreachEvent)
+                    .filter(
+                        OutreachEvent.user_id == u.id,
+                        OutreachEvent.job_id == sm.job_id,
+                    )
+                    .all()
+                )
+                if not evs:
+                    continue
+                if any(e.status in ("responded", "referred") for e in evs):
+                    continue
+                sent_evs = [
+                    e for e in evs
+                    if e.action_type in ("referral_message", "connect_request")
+                    and e.status == "sent"
+                    and e.created_at is not None
+                ]
+                if not sent_evs:
+                    continue
+                first_sent = min(
+                    e.created_at if e.created_at.tzinfo else e.created_at.replace(tzinfo=timezone.utc)
+                    for e in sent_evs
+                )
+                if first_sent <= da_cutoff:
+                    sm.status = "direct_apply"
+                    direct_apply_list.append({
+                        "company": sm.job.company_name,
+                        "title": sm.job.title,
+                        "apply_url": sm.job.apply_url,
+                    })
+
+            if (user_new_matches or direct_apply_list) and integ:
                 user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
                 digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
+                if direct_apply_list:
+                    da_lines = [f"\n\nDirect Apply Recommended ({len(direct_apply_list)} — no reply after {direct_apply_days}d):"]
+                    for dj in direct_apply_list:
+                        da_lines.append(f"• {dj['company']} — {dj['title']}: {dj['apply_url']}")
+                    digest_text += "\n".join(da_lines)
                 if prof.enable_telegram and integ.telegram_bot_token_enc and integ.telegram_chat_id:
                     tok = decrypt_secret(integ.telegram_bot_token_enc)
                     if tok and send_telegram_digest(tok, integ.telegram_chat_id, digest_text):
@@ -646,7 +696,7 @@ def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
                         integ.smtp_email,
                         pw,
                         u.email,
-                        f"{APP_NAME}: {len(user_new_matches)} new job match(es)",
+                        f"{APP_NAME}: {len(user_new_matches)} new match(es), {len(direct_apply_list)} direct apply",
                         digest_text,
                     ):
                         digests_sent += 1
