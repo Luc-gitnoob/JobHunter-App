@@ -38,6 +38,15 @@ async def run_async() -> None:
     headers = {"Authorization": f"Bearer {cfg['runner_token']}"}
 
     print(f"Connecting to {server_url} as {cfg.get('user_email', 'user')}...")
+    try:
+        print("Checking for new job matches...")
+        ref = httpx.post(f"{server_url}/api/runner/refresh", headers=headers, timeout=120)
+        if ref.status_code == 200:
+            rdata = ref.json()
+            print(f"Sync complete: {rdata.get('new_jobs_ingested', 0)} new pool jobs, {rdata.get('new_matches', 0)} new matches.")
+    except Exception as e:
+        print(f"Job refresh skipped ({e}); continuing with existing queue...")
+
     resp = httpx.get(f"{server_url}/api/runner/queue", headers=headers, timeout=30)
     resp.raise_for_status()
     data = resp.json()

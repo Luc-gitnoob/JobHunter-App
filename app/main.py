@@ -558,36 +558,178 @@ def consult_chat(body: ConsultMessage, request: Request, db: Session = Depends(g
 logger = logging.getLogger(__name__)
 
 
+def _ingest_new_jobs(db: Session) -> tuple[int, list[str]]:
+    scraped, scrape_errors = poll_all_ats()
+    existing_keys = {
+        (row[0], row[1]) for row in db.query(Job.source, Job.external_id).all()
+    }
+    new_jobs_ingested = 0
+    for item in scraped:
+        ext_id = str(item.get("external_id") or "")[:500]
+        src = str(item.get("source") or "")[:64]
+        key = (src, ext_id)
+        if key in existing_keys:
+            continue
+        db.add(
+            Job(
+                external_id=ext_id,
+                source=src,
+                company_name=str(item.get("company_name") or "")[:255],
+                title=str(item.get("title") or ""),
+                location=str(item.get("location") or ""),
+                apply_url=str(item.get("apply_url") or ""),
+                description=str(item.get("description") or ""),
+            )
+        )
+        existing_keys.add(key)
+        new_jobs_ingested += 1
+    db.commit()
+    return new_jobs_ingested, scrape_errors
+
+
+def _process_user_pipeline(db: Session, u: User, recent_jobs: list[Job]) -> tuple[int, int]:
+    """Score un-scored jobs for one user, escalate stale matches, and send optional digest."""
+    prof = u.profile
+    integ = u.integrations
+    if not prof or not prof.enable_discovery:
+        return 0, 0
+    api_key = decrypt_secret(integ.gemini_api_key_enc) if (integ and prof.enable_scoring) else None
+    existing_job_ids = {
+        row[0]
+        for row in db.query(UserJobMatch.job_id).filter(UserJobMatch.user_id == u.id).all()
+    }
+    user_new_matches: list[dict] = []
+    matched_count = 0
+    for job in recent_jobs:
+        if job.id in existing_job_ids:
+            continue
+        try:
+            score, reason = score_job_for_user(api_key, prof, job, model=SCORING_MODEL)
+        except Exception:
+            score, reason = score_job_for_user(None, prof, job)
+        if score >= 60:
+            db.add(
+                UserJobMatch(
+                    user_id=u.id,
+                    job_id=job.id,
+                    match_score=score,
+                    match_reason=reason,
+                    status="queued",
+                )
+            )
+            user_new_matches.append({
+                "company": job.company_name,
+                "title": job.title,
+                "location": job.location,
+                "apply_url": job.apply_url,
+                "match_score": score,
+            })
+            matched_count += 1
+
+    # Escalate jobs where referral DMs or connect requests went unanswered >= direct_apply_after_days
+    direct_apply_days = max(1, int(prof.direct_apply_after_days or 3))
+    da_cutoff = datetime.now(timezone.utc) - timedelta(days=direct_apply_days)
+    stale_matches = (
+        db.query(UserJobMatch)
+        .filter(
+            UserJobMatch.user_id == u.id,
+            UserJobMatch.status.in_(["queued", "contacted"]),
+        )
+        .all()
+    )
+    direct_apply_list: list[dict] = []
+    for sm in stale_matches:
+        evs = (
+            db.query(OutreachEvent)
+            .filter(
+                OutreachEvent.user_id == u.id,
+                OutreachEvent.job_id == sm.job_id,
+            )
+            .all()
+        )
+        if not evs or any(e.status in ("responded", "referred") for e in evs):
+            continue
+        sent_evs = [
+            e for e in evs
+            if e.action_type in ("referral_message", "connect_request")
+            and e.status == "sent"
+            and e.created_at is not None
+        ]
+        if not sent_evs:
+            continue
+        first_sent = min(
+            e.created_at if e.created_at.tzinfo else e.created_at.replace(tzinfo=timezone.utc)
+            for e in sent_evs
+        )
+        if first_sent <= da_cutoff:
+            sm.status = "direct_apply"
+            direct_apply_list.append({
+                "company": sm.job.company_name,
+                "title": sm.job.title,
+                "apply_url": sm.job.apply_url,
+            })
+
+    digests_sent = 0
+    if (user_new_matches or direct_apply_list) and integ:
+        user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
+        digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
+        if direct_apply_list:
+            da_lines = [f"\n\nDirect Apply Recommended ({len(direct_apply_list)} — no reply after {direct_apply_days}d):"]
+            for dj in direct_apply_list:
+                da_lines.append(f"• {dj['company']} — {dj['title']}: {dj['apply_url']}")
+            digest_text += "\n".join(da_lines)
+        if prof.enable_telegram and integ.telegram_bot_token_enc and integ.telegram_chat_id:
+            tok = decrypt_secret(integ.telegram_bot_token_enc)
+            if tok and send_telegram_digest(tok, integ.telegram_chat_id, digest_text):
+                digests_sent += 1
+        if prof.enable_email_outreach and integ.smtp_email and integ.smtp_app_password_enc:
+            pw = decrypt_secret(integ.smtp_app_password_enc)
+            if pw and send_email_digest(
+                integ.smtp_host or "smtp.gmail.com",
+                integ.smtp_port or 587,
+                integ.smtp_email,
+                pw,
+                u.email,
+                f"{APP_NAME}: {len(user_new_matches)} new match(es), {len(direct_apply_list)} direct apply",
+                digest_text,
+            ):
+                digests_sent += 1
+    return matched_count, digests_sent
+
+
+def _refresh_jobs_for_user(db: Session, user: User, max_age_hours: int = 6) -> dict:
+    """Refresh shared ATS pool if stale (> max_age_hours), then score recent jobs for this user."""
+    latest = db.query(Job.discovered_at).order_by(Job.discovered_at.desc()).first()
+    is_stale = True
+    if latest and latest[0]:
+        latest_dt = latest[0]
+        if latest_dt.tzinfo is None:
+            latest_dt = latest_dt.replace(tzinfo=timezone.utc)
+        is_stale = (datetime.now(timezone.utc) - latest_dt) > timedelta(hours=max_age_hours)
+
+    new_jobs_ingested = 0
+    if is_stale:
+        new_jobs_ingested, _ = _ingest_new_jobs(db)
+
+    recent_jobs = db.query(Job).order_by(Job.discovered_at.desc()).limit(150).all()
+    matched_count, digests_sent = _process_user_pipeline(db, user, recent_jobs)
+    db.commit()
+    return {
+        "ok": True,
+        "scraped": is_stale,
+        "new_jobs_ingested": new_jobs_ingested,
+        "new_matches": matched_count,
+        "digests_sent": digests_sent,
+    }
+
+
 def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
     db = SessionLocal()
     try:
         new_jobs_ingested = 0
         scrape_errors: list[str] = []
         if not skip_scrape:
-            scraped, scrape_errors = poll_all_ats()
-            existing_keys = {
-                (row[0], row[1]) for row in db.query(Job.source, Job.external_id).all()
-            }
-            for item in scraped:
-                ext_id = str(item.get("external_id") or "")[:500]
-                src = str(item.get("source") or "")[:64]
-                key = (src, ext_id)
-                if key in existing_keys:
-                    continue
-                db.add(
-                    Job(
-                        external_id=ext_id,
-                        source=src,
-                        company_name=str(item.get("company_name") or "")[:255],
-                        title=str(item.get("title") or ""),
-                        location=str(item.get("location") or ""),
-                        apply_url=str(item.get("apply_url") or ""),
-                        description=str(item.get("description") or ""),
-                    )
-                )
-                existing_keys.add(key)
-                new_jobs_ingested += 1
-            db.commit()
+            new_jobs_ingested, scrape_errors = _ingest_new_jobs(db)
 
         recent_jobs = db.query(Job).order_by(Job.discovered_at.desc()).limit(150).all()
         users = db.query(User).all()
@@ -595,111 +737,9 @@ def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
         digests_sent = 0
 
         for u in users:
-            prof = u.profile
-            integ = u.integrations
-            if not prof or not prof.enable_discovery:
-                continue
-            api_key = decrypt_secret(integ.gemini_api_key_enc) if (integ and prof.enable_scoring) else None
-            existing_job_ids = {
-                row[0]
-                for row in db.query(UserJobMatch.job_id).filter(UserJobMatch.user_id == u.id).all()
-            }
-            user_new_matches: list[dict] = []
-            for job in recent_jobs:
-                if job.id in existing_job_ids:
-                    continue
-                try:
-                    score, reason = score_job_for_user(api_key, prof, job, model=SCORING_MODEL)
-                except Exception:
-                    score, reason = score_job_for_user(None, prof, job)
-                if score >= 60:
-                    db.add(
-                        UserJobMatch(
-                            user_id=u.id,
-                            job_id=job.id,
-                            match_score=score,
-                            match_reason=reason,
-                            status="queued",
-                        )
-                    )
-                    user_new_matches.append({
-                        "company": job.company_name,
-                        "title": job.title,
-                        "location": job.location,
-                        "apply_url": job.apply_url,
-                        "match_score": score,
-                    })
-                    matched_count += 1
-
-            # Escalate jobs where referral DMs or connect requests went unanswered >= direct_apply_after_days
-            direct_apply_days = max(1, int(prof.direct_apply_after_days or 3))
-            da_cutoff = datetime.now(timezone.utc) - timedelta(days=direct_apply_days)
-            stale_matches = (
-                db.query(UserJobMatch)
-                .filter(
-                    UserJobMatch.user_id == u.id,
-                    UserJobMatch.status.in_(["queued", "contacted"]),
-                )
-                .all()
-            )
-            direct_apply_list: list[dict] = []
-            for sm in stale_matches:
-                evs = (
-                    db.query(OutreachEvent)
-                    .filter(
-                        OutreachEvent.user_id == u.id,
-                        OutreachEvent.job_id == sm.job_id,
-                    )
-                    .all()
-                )
-                if not evs:
-                    continue
-                if any(e.status in ("responded", "referred") for e in evs):
-                    continue
-                sent_evs = [
-                    e for e in evs
-                    if e.action_type in ("referral_message", "connect_request")
-                    and e.status == "sent"
-                    and e.created_at is not None
-                ]
-                if not sent_evs:
-                    continue
-                first_sent = min(
-                    e.created_at if e.created_at.tzinfo else e.created_at.replace(tzinfo=timezone.utc)
-                    for e in sent_evs
-                )
-                if first_sent <= da_cutoff:
-                    sm.status = "direct_apply"
-                    direct_apply_list.append({
-                        "company": sm.job.company_name,
-                        "title": sm.job.title,
-                        "apply_url": sm.job.apply_url,
-                    })
-
-            if (user_new_matches or direct_apply_list) and integ:
-                user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
-                digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
-                if direct_apply_list:
-                    da_lines = [f"\n\nDirect Apply Recommended ({len(direct_apply_list)} — no reply after {direct_apply_days}d):"]
-                    for dj in direct_apply_list:
-                        da_lines.append(f"• {dj['company']} — {dj['title']}: {dj['apply_url']}")
-                    digest_text += "\n".join(da_lines)
-                if prof.enable_telegram and integ.telegram_bot_token_enc and integ.telegram_chat_id:
-                    tok = decrypt_secret(integ.telegram_bot_token_enc)
-                    if tok and send_telegram_digest(tok, integ.telegram_chat_id, digest_text):
-                        digests_sent += 1
-                if prof.enable_email_outreach and integ.smtp_email and integ.smtp_app_password_enc:
-                    pw = decrypt_secret(integ.smtp_app_password_enc)
-                    if pw and send_email_digest(
-                        integ.smtp_host or "smtp.gmail.com",
-                        integ.smtp_port or 587,
-                        integ.smtp_email,
-                        pw,
-                        u.email,
-                        f"{APP_NAME}: {len(user_new_matches)} new match(es), {len(direct_apply_list)} direct apply",
-                        digest_text,
-                    ):
-                        digests_sent += 1
+            m, d = _process_user_pipeline(db, u, recent_jobs)
+            matched_count += m
+            digests_sent += d
 
         db.commit()
         summary = {
@@ -718,6 +758,17 @@ def _execute_cron_pipeline(skip_scrape: bool = False) -> dict:
         raise
     finally:
         db.close()
+
+
+@app.post("/api/dashboard/refresh")
+def dashboard_refresh(request: Request, db: Session = Depends(get_db)):
+    user = _require_user(request, db)
+    return _refresh_jobs_for_user(db, user)
+
+
+@app.post("/api/runner/refresh")
+def runner_refresh(user: User = Depends(_get_runner_user), db: Session = Depends(get_db)):
+    return _refresh_jobs_for_user(db, user)
 
 
 @app.post("/api/cron/run")

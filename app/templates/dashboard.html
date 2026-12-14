@@ -8,7 +8,10 @@
       <p class="text-neutral-400 text-sm">Your personal job matches &amp; outreach tracker.</p>
     </div>
     {% if onboarding_completed %}
-    <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Download Runner (.zip)</a>
+    <div class="flex flex-wrap gap-2">
+      <button id="refreshJobsBtn" onclick="refreshJobs()" class="px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-medium transition">Find New Jobs</button>
+      <a href="/api/runner/package-download" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Download Runner (.zip)</a>
+    </div>
     {% elif not has_gemini %}
     <a href="/setup" class="px-4 py-2 rounded-lg bg-neutral-100 hover:bg-white text-neutral-900 text-xs font-semibold transition">Step 1: Setup &amp; Keys →</a>
     {% else %}
@@ -33,6 +36,8 @@
     </a>
   </div>
   {% endif %}
+
+  <div id="refreshStatus" class="hidden rounded-xl bg-neutral-800 border border-neutral-700 px-4 py-2.5 text-xs text-neutral-200"></div>
 
   <div class="grid sm:grid-cols-3 gap-4">
     <div class="bg-neutral-800 border border-neutral-700 rounded-xl p-4">
@@ -89,4 +94,29 @@
     {% endif %}
   </section>
 </div>
+<script>
+async function refreshJobs() {
+  const btn = document.getElementById('refreshJobsBtn');
+  const status = document.getElementById('refreshStatus');
+  btn.disabled = true;
+  btn.textContent = 'Scanning & Scoring...';
+  status.classList.remove('hidden');
+  status.textContent = 'Checking ATS boards and scoring new matches for your profile...';
+  try {
+    const res = await fetch('/api/dashboard/refresh', { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) {
+      status.textContent = `✓ Done: ${data.new_jobs_ingested} new jobs found, ${data.new_matches} new match(es) added. Reloading...`;
+      setTimeout(() => location.reload(), 900);
+    } else {
+      status.textContent = '✗ Could not refresh jobs right now.';
+    }
+  } catch (e) {
+    status.textContent = '✗ Connection error: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Find New Jobs';
+  }
+}
+</script>
 {% endblock %}
