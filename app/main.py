@@ -626,9 +626,9 @@ def _process_user_pipeline(db: Session, u: User, recent_jobs: list[Job]) -> tupl
             })
             matched_count += 1
 
-    # Escalate jobs where referral DMs or connect requests went unanswered >= direct_apply_after_days
-    direct_apply_days = max(1, int(prof.direct_apply_after_days or 3))
-    da_cutoff = datetime.now(timezone.utc) - timedelta(days=direct_apply_days)
+    # Day 3+ of opening (>= 48h, 0 replies): ALWAYS escalate to Direct Apply regardless of DMs/requests/0-found
+    now_utc = datetime.now(timezone.utc)
+    da_cutoff = now_utc - timedelta(days=2)
     stale_matches = (
         db.query(UserJobMatch)
         .filter(
@@ -647,21 +647,12 @@ def _process_user_pipeline(db: Session, u: User, recent_jobs: list[Job]) -> tupl
             )
             .all()
         )
-        if not evs or any(e.status in ("responded", "referred") for e in evs):
+        if any(e.status in ("responded", "referred") for e in evs):
             continue
-        sent_evs = [
-            e for e in evs
-            if e.action_type in ("referral_message", "connect_request")
-            and e.status == "sent"
-            and e.created_at is not None
-        ]
-        if not sent_evs:
-            continue
-        first_sent = min(
-            e.created_at if e.created_at.tzinfo else e.created_at.replace(tzinfo=timezone.utc)
-            for e in sent_evs
-        )
-        if first_sent <= da_cutoff:
+        opened_at = (sm.job.discovered_at if sm.job and sm.job.discovered_at else sm.created_at) or now_utc
+        if opened_at.tzinfo is None:
+            opened_at = opened_at.replace(tzinfo=timezone.utc)
+        if opened_at <= da_cutoff:
             sm.status = "direct_apply"
             direct_apply_list.append({
                 "company": sm.job.company_name,
@@ -674,7 +665,7 @@ def _process_user_pipeline(db: Session, u: User, recent_jobs: list[Job]) -> tupl
         user_new_matches.sort(key=lambda m: m["match_score"], reverse=True)
         digest_text = format_digest_text(u.full_name, user_new_matches, app_name=APP_NAME)
         if direct_apply_list:
-            da_lines = [f"\n\nDirect Apply Recommended ({len(direct_apply_list)} — no reply after {direct_apply_days}d):"]
+            da_lines = [f"\n\nDirect Apply Recommended ({len(direct_apply_list)} — Day 3+ with 0 replies):"]
             for dj in direct_apply_list:
                 da_lines.append(f"• {dj['company']} — {dj['title']}: {dj['apply_url']}")
             digest_text += "\n".join(da_lines)
@@ -800,19 +791,62 @@ def runner_queue(user: User = Depends(_get_runner_user), db: Session = Depends(g
         return {"enabled": False, "settings": {}, "jobs": [], "cooldown_urls": []}
 
     now = datetime.now(timezone.utc)
-    active_cooldowns = (
+    unresponsive = (
         db.query(LinkedInConnection.linkedin_url)
-        .filter(LinkedInConnection.user_id == user.id, LinkedInConnection.cooldown_until > now)
+        .filter(
+            LinkedInConnection.user_id == user.id,
+            LinkedInConnection.total_messages_sent >= 2,
+            LinkedInConnection.total_responses == 0,
+        )
         .all()
     )
     matches = (
         db.query(UserJobMatch)
         .join(Job, Job.id == UserJobMatch.job_id)
-        .filter(UserJobMatch.user_id == user.id, UserJobMatch.status == "queued")
+        .filter(
+            UserJobMatch.user_id == user.id,
+            UserJobMatch.status.in_(["queued", "contacted"]),
+        )
         .order_by(UserJobMatch.match_score.desc())
         .limit(60)
         .all()
     )
+    name_to_url = {
+        c.full_name: c.linkedin_url
+        for c in db.query(LinkedInConnection).filter(LinkedInConnection.user_id == user.id).all()
+        if c.full_name
+    }
+    queue_jobs = []
+    for m in matches:
+        opened_at = (m.job.discovered_at if m.job and m.job.discovered_at else m.created_at) or now
+        if opened_at.tzinfo is None:
+            opened_at = opened_at.replace(tzinfo=timezone.utc)
+        age_days = (now - opened_at).total_seconds() / 86400.0
+        if age_days >= 2.0:
+            continue
+        sent_evs = (
+            db.query(OutreachEvent)
+            .filter(
+                OutreachEvent.user_id == user.id,
+                OutreachEvent.job_id == m.job_id,
+                OutreachEvent.action_type == "referral_message",
+                OutreachEvent.status == "sent",
+            )
+            .all()
+        )
+        already_urls = [name_to_url[e.target_name] for e in sent_evs if e.target_name in name_to_url]
+        queue_jobs.append({
+            "match_id": m.id,
+            "job_id": m.job_id,
+            "company": m.job.company_name,
+            "title": m.job.title,
+            "location": m.job.location,
+            "apply_url": m.job.apply_url,
+            "match_score": m.match_score,
+            "age_days": round(age_days, 2),
+            "is_day2_followup": (age_days >= 1.0 and len(sent_evs) > 0),
+            "already_messaged_urls": already_urls,
+        })
     return {
         "enabled": True,
         "settings": {
@@ -822,21 +856,9 @@ def runner_queue(user: User = Depends(_get_runner_user), db: Session = Depends(g
             "resume_url": prof.resume_url,
             "daily_message_limit": prof.daily_message_limit,
             "daily_connection_limit": prof.daily_connection_limit,
-            "cooldown_days": prof.cooldown_days,
         },
-        "cooldown_urls": [row[0] for row in active_cooldowns],
-        "jobs": [
-            {
-                "match_id": m.id,
-                "job_id": m.job_id,
-                "company": m.job.company_name,
-                "title": m.job.title,
-                "location": m.job.location,
-                "apply_url": m.job.apply_url,
-                "match_score": m.match_score,
-            }
-            for m in matches
-        ],
+        "unresponsive_urls": [row[0] for row in unresponsive],
+        "jobs": queue_jobs,
     }
 
 
@@ -906,16 +928,11 @@ def runner_report(
                 )
                 db.add(conn)
             conn.last_contacted_at = now
+            conn.cooldown_until = None
             if ev.details == "replied_in_prior_chat":
                 conn.total_responses = (conn.total_responses or 0) + 1
-                conn.cooldown_until = None
             elif ev.action_type == "referral_message" and ev.status == "sent":
                 conn.total_messages_sent = (conn.total_messages_sent or 0) + 1
-                # First unanswered DM -> 5-day cooldown before gentle follow-up bump; after that -> configured cooldown
-                wait_days = 5 if conn.total_messages_sent == 1 else prof.cooldown_days
-                conn.cooldown_until = now + timedelta(days=wait_days)
-            else:
-                conn.cooldown_until = now + timedelta(days=prof.cooldown_days)
         recorded += 1
 
     # Sync unread inbox reply previews back into DB so responders are marked warm & skip Direct Apply escalation

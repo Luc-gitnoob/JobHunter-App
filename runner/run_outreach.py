@@ -57,7 +57,7 @@ async def run_async() -> None:
 
     jobs = data.get("jobs", [])
     settings = data.get("settings", {})
-    cooldown_urls = set(data.get("cooldown_urls", []))
+    unresponsive_urls = set(data.get("unresponsive_urls", []))
     if not jobs:
         print("Nothing to process today.")
         return
@@ -84,11 +84,19 @@ async def run_async() -> None:
                 break
 
             company = job["company"]
-            print(f"\n[{company}] {job['title']}")
+            is_day2_followup = bool(job.get("is_day2_followup"))
+            already_urls = set(job.get("already_messaged_urls", []))
+            label = "Day 2 Follow-up" if is_day2_followup else "Day 1/2 Outreach"
+            print(f"\n[{label}] [{company}] {job['title']}")
             people = await browser.search_company_people(company, degree="1st", limit=3)
             sent_any = False
             for person in people:
-                if person["profile_url"] in cooldown_urls:
+                url = person["profile_url"]
+                if url in unresponsive_urls:
+                    continue
+                if is_day2_followup and url not in already_urls:
+                    continue
+                if not is_day2_followup and url in already_urls:
                     continue
                 first_name = person["name"].split()[0]
                 msg = generate_linkedin_message(
@@ -99,7 +107,7 @@ async def run_async() -> None:
                     resume_url=settings.get("resume_url", ""),
                     outreach_intro=settings.get("outreach_intro", ""),
                     is_warm=False,
-                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                    variation_seed=hash(f"{url}:{job['job_id']}"),
                 )
                 warm_msg = generate_linkedin_message(
                     first_name=first_name,
@@ -109,16 +117,20 @@ async def run_async() -> None:
                     resume_url=settings.get("resume_url", ""),
                     outreach_intro=settings.get("outreach_intro", ""),
                     is_warm=True,
-                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                    variation_seed=hash(f"{url}:{job['job_id']}"),
                 )
-                followup_msg = generate_followup_bump(
-                    first_name=first_name,
-                    company=company,
-                    job_title=job["title"],
-                    variation_seed=hash(f"{person['profile_url']}:{job['job_id']}"),
+                followup_msg = (
+                    generate_followup_bump(
+                        first_name=first_name,
+                        company=company,
+                        job_title=job["title"],
+                        variation_seed=hash(f"{url}:{job['job_id']}"),
+                    )
+                    if is_day2_followup
+                    else None
                 )
                 status = await browser.send_message(
-                    person["profile_url"],
+                    url,
                     msg,
                     warm_message=warm_msg,
                     followup_message=followup_msg,
@@ -133,7 +145,7 @@ async def run_async() -> None:
                     "job_id": job["job_id"],
                     "company_name": company,
                     "target_name": person["name"],
-                    "target_url": person["profile_url"],
+                    "target_url": url,
                     "action_type": "referral_message",
                     "status": "sent" if status in ("sent", "sent_warm", "sent_followup") else status,
                     "details": details,
@@ -141,10 +153,10 @@ async def run_async() -> None:
                 if status in ("sent", "sent_warm", "sent_followup"):
                     sent_any = True
 
-            if not sent_any:
+            if not sent_any and not is_day2_followup:
                 second = await browser.search_company_people(company, degree="2nd", limit=3)
                 for person in second:
-                    if person["profile_url"] in cooldown_urls:
+                    if person["profile_url"] in unresponsive_urls:
                         continue
                     status = await browser.send_connection_request(person["profile_url"])
                     if status == "cap_reached":
