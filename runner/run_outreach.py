@@ -17,7 +17,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.outreach.message_templates import generate_followup_bump, generate_linkedin_message
+from core.outreach.message_templates import (
+    generate_followup_bump,
+    generate_linkedin_message,
+    is_recruiter_headline,
+)
 from runner.linkedin_browser import LinkedInBrowser
 
 CONFIG_FILE = Path(__file__).resolve().parent / "runner_config.json"
@@ -99,6 +103,7 @@ async def run_async() -> None:
                 if not is_day2_followup and url in already_urls:
                     continue
                 first_name = person["name"].split()[0]
+                is_recruiter = is_recruiter_headline(person.get("headline", ""))
                 msg = generate_linkedin_message(
                     first_name=first_name,
                     company=company,
@@ -107,6 +112,7 @@ async def run_async() -> None:
                     resume_url=settings.get("resume_url", ""),
                     outreach_intro=settings.get("outreach_intro", ""),
                     is_warm=False,
+                    is_recruiter=is_recruiter,
                     variation_seed=hash(f"{url}:{job['job_id']}"),
                 )
                 warm_msg = generate_linkedin_message(
@@ -117,6 +123,7 @@ async def run_async() -> None:
                     resume_url=settings.get("resume_url", ""),
                     outreach_intro=settings.get("outreach_intro", ""),
                     is_warm=True,
+                    is_recruiter=is_recruiter,
                     variation_seed=hash(f"{url}:{job['job_id']}"),
                 )
                 followup_msg = (
@@ -124,6 +131,7 @@ async def run_async() -> None:
                         first_name=first_name,
                         company=company,
                         job_title=job["title"],
+                        is_recruiter=is_recruiter,
                         variation_seed=hash(f"{url}:{job['job_id']}"),
                     )
                     if is_day2_followup
@@ -134,9 +142,21 @@ async def run_async() -> None:
                     msg,
                     warm_message=warm_msg,
                     followup_message=followup_msg,
+                    expected_company=company,
                 )
                 if status == "cap_reached":
                     break
+                if status == "left_company":
+                    events.append({
+                        "job_id": job["job_id"],
+                        "company_name": company,
+                        "target_name": person["name"],
+                        "target_url": url,
+                        "action_type": "referral_message",
+                        "status": "skipped",
+                        "details": "left_company",
+                    })
+                    continue
                 details = (
                     "followup_bump" if status == "sent_followup"
                     else ("replied_in_prior_chat" if status == "sent_warm" else "")
@@ -154,7 +174,7 @@ async def run_async() -> None:
                     sent_any = True
 
             if not sent_any and not is_day2_followup:
-                second = await browser.search_company_people(company, degree="2nd", limit=3)
+                second = await browser.search_company_people(company, degree="2nd", limit=5)
                 for person in second:
                     if person["profile_url"] in unresponsive_urls:
                         continue

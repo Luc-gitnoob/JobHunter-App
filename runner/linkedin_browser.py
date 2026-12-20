@@ -41,6 +41,21 @@ def is_non_referrer(headline: str) -> bool:
     return bool(headline and NON_REFERRER_RE.search(headline))
 
 
+def headline_mentions_other_company(headline: str, target_company: str) -> bool:
+    """Return True if headline explicitly claims employment at a different company ('@ Foo' / 'at Foo')."""
+    if not headline or not target_company:
+        return False
+    hl = headline.lower()
+    target = target_company.lower().strip()
+    m = re.search(r"(?:@|\bat\b)\s+([a-z0-9][a-z0-9 .&-]{1,40})", hl)
+    if not m:
+        return False
+    mentioned = m.group(1).split("|")[0].split("•")[0].strip()
+    if not mentioned or mentioned.startswith(("ex-", "former")):
+        return False
+    return target not in mentioned and mentioned not in target
+
+
 class LinkedInBrowser:
     def __init__(
         self,
@@ -97,18 +112,27 @@ class LinkedInBrowser:
             pass
 
     async def search_company_people(self, company_name: str, degree: str = "1st", limit: int = 5) -> list[dict]:
-        """Search LinkedIn people at a company filtered by 1st or 2nd degree."""
+        """Search LinkedIn people at a company (1st or 2nd degree).
+        For 2nd degree, runs a single combined boolean query prioritizing 1 recruiter + (limit - 1) engineers.
+        """
+        from core.outreach.message_templates import is_recruiter_headline
+
         net_code = '["F"]' if degree == "1st" else '["S"]'
+        kw = (
+            f'"{company_name}" ("Software Engineer" OR "Engineering Manager" OR "Tech Lead" OR "Technical Recruiter" OR "Talent Acquisition")'
+            if degree == "2nd"
+            else company_name
+        )
         url = (
             f"https://www.linkedin.com/search/results/people/"
-            f"?keywords={quote_plus(company_name)}&network={quote_plus(net_code)}"
+            f"?keywords={quote_plus(kw)}&network={quote_plus(net_code)}"
         )
         await self.page.goto(url, wait_until="domcontentloaded")
         await self._random_delay()
 
-        results = []
+        valid = []
         cards = self.page.locator(SELECTORS["result_card"])
-        count = min(await cards.count(), limit * 2)
+        count = min(await cards.count(), max(limit * 2, 10))
         for i in range(count):
             card = cards.nth(i)
             try:
@@ -118,14 +142,22 @@ class LinkedInBrowser:
                 name = (await name_el.inner_text()).strip()
                 href = (await link_el.get_attribute("href") or "").split("?")[0]
                 headline = (await head_el.inner_text()).strip() if await head_el.count() else ""
-                if not name or "/in/" not in href or is_non_referrer(headline):
+                if (
+                    not name
+                    or "/in/" not in href
+                    or is_non_referrer(headline)
+                    or headline_mentions_other_company(headline, company_name)
+                ):
                     continue
-                results.append({"name": name, "profile_url": href, "headline": headline})
-                if len(results) >= limit:
-                    break
+                valid.append({"name": name, "profile_url": href, "headline": headline})
             except Exception:
                 continue
-        return results
+
+        if degree == "2nd":
+            recruiters = [c for c in valid if is_recruiter_headline(c["headline"])]
+            engineers = [c for c in valid if not is_recruiter_headline(c["headline"])]
+            return (recruiters[:1] + engineers + recruiters[1:])[:limit]
+        return valid[:limit]
 
     async def inspect_chat_history(self) -> str:
         """Return 'replied', 'no_reply', or 'new' — waits for async history fetch and scans full thread."""
@@ -171,12 +203,22 @@ class LinkedInBrowser:
         message: str,
         warm_message: Optional[str] = None,
         followup_message: Optional[str] = None,
+        expected_company: Optional[str] = None,
     ) -> str:
         if self.messages_sent_today >= self.daily_message_limit:
             return "cap_reached"
         await self.page.goto(profile_url, wait_until="domcontentloaded")
         await self._random_delay()
         await self._close_overlays()
+        if expected_company:
+            try:
+                hl_el = self.page.locator("main div.text-body-medium.break-words").first
+                if await hl_el.count() > 0:
+                    live_hl = (await hl_el.inner_text()).strip()
+                    if live_hl and headline_mentions_other_company(live_hl, expected_company):
+                        return "left_company"
+            except Exception:
+                pass
         try:
             await self.page.locator(SELECTORS["message_button"]).first.click(timeout=8000)
             msg_box = self.page.locator(SELECTORS["message_box"]).last
