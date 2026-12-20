@@ -212,16 +212,21 @@ class LinkedInBrowser:
         await self._close_overlays()
         if expected_company:
             try:
-                badge = self.page.locator('button[aria-label^="Current company:"]').first
+                actual_co = (await self.page.evaluate("""() => {
+                    const links = Array.from(document.querySelectorAll('main a[href*="/company/"]'));
+                    for (const a of links) {
+                        const txt = (a.innerText || '').trim();
+                        if (!txt || /^\\d+[hdwmy]o?$/i.test(txt)) continue;
+                        return txt;
+                    }
+                    return '';
+                }""")).lower().strip()
                 verified = False
-                if await badge.count() > 0:
-                    aria = (await badge.get_attribute("aria-label") or "")
-                    actual_co = aria.removeprefix("Current company:").split(". Click to skip")[0].strip().lower()
-                    exp_l = expected_company.lower().strip()
-                    if actual_co:
-                        verified = True
-                        if exp_l not in actual_co and actual_co not in exp_l:
-                            return "left_company"
+                exp_l = expected_company.lower().strip()
+                if actual_co:
+                    verified = True
+                    if exp_l not in actual_co and actual_co not in exp_l:
+                        return "left_company"
                 if not verified:
                     hl_el = self.page.locator("main div.text-body-medium.break-words").first
                     if await hl_el.count() > 0:
