@@ -212,11 +212,22 @@ class LinkedInBrowser:
         await self._close_overlays()
         if expected_company:
             try:
-                hl_el = self.page.locator("main div.text-body-medium.break-words").first
-                if await hl_el.count() > 0:
-                    live_hl = (await hl_el.inner_text()).strip()
-                    if live_hl and headline_mentions_other_company(live_hl, expected_company):
-                        return "left_company"
+                badge = self.page.locator('button[aria-label^="Current company:"]').first
+                verified = False
+                if await badge.count() > 0:
+                    aria = (await badge.get_attribute("aria-label") or "")
+                    actual_co = aria.removeprefix("Current company:").split(". Click to skip")[0].strip().lower()
+                    exp_l = expected_company.lower().strip()
+                    if actual_co:
+                        verified = True
+                        if exp_l not in actual_co and actual_co not in exp_l:
+                            return "left_company"
+                if not verified:
+                    hl_el = self.page.locator("main div.text-body-medium.break-words").first
+                    if await hl_el.count() > 0:
+                        live_hl = (await hl_el.inner_text()).strip()
+                        if live_hl and headline_mentions_other_company(live_hl, expected_company):
+                            return "left_company"
             except Exception:
                 pass
         try:
