@@ -142,7 +142,7 @@
             <div class="text-xs text-neutral-400">Used automatically during your AI Consultation to extract skills &amp; experience.</div>
           </div>
           <label class="cursor-pointer px-4 py-2 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-neutral-100 text-xs font-medium transition">
-            Upload PDF
+            {% if has_resume %}Replace PDF{% else %}Upload PDF{% endif %}
             <input type="file" accept=".pdf" class="hidden" onchange="uploadSetupResume(this)">
           </label>
         </div>
@@ -190,7 +190,11 @@
         <div class="text-xs uppercase tracking-wider text-neutral-400 font-medium">Step 3</div>
         <h2 class="text-base font-semibold text-white mt-0.5">Local Auto-LinkedIn Runner</h2>
         {% if onboarding_completed %}
-        <p class="text-xs text-neutral-400 mt-1">Your profile is ready! Download the runner, unzip it, and double-click <code class="text-neutral-200">runner\Start_Outreach.bat</code>.</p>
+        <p class="text-xs text-neutral-300 mt-1">Your profile is ready! Download the runner, unzip it, and start it:</p>
+        <ul class="text-xs text-neutral-400 mt-1.5 space-y-1 list-disc list-inside">
+          <li><strong class="text-neutral-200">Windows:</strong> Double-click <code class="text-neutral-200">runner\Start_Outreach.bat</code></li>
+          <li><strong class="text-neutral-200">Mac:</strong> Open Terminal, type <code class="text-neutral-200">bash </code> (with a space), drag <code class="text-neutral-200">runner/Start_Outreach.command</code> in, and press Enter.</li>
+        </ul>
         {% else %}
         <p class="text-xs text-neutral-400 mt-1">Locked until you complete <strong class="text-neutral-200">Step 2 (AI Consultation)</strong> so your outreach messages and targeting are configured first.</p>
         {% endif %}

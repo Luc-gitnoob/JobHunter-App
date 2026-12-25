@@ -364,18 +364,27 @@ def download_runner_package(request: Request, db: Session = Depends(get_db)):
         "runner/linkedin_browser.py",
         "runner/requirements.txt",
         "runner/Start_Outreach.bat",
+        "runner/Start_Outreach.command",
         "core/outreach/__init__.py",
         "core/outreach/message_templates.py",
     ]
     readme = (
         f"{APP_NAME} — Local Auto-LinkedIn Runner\n"
         "=========================================\n\n"
-        "1. Unzip this folder anywhere on your PC (e.g. Desktop\\JobHunter-Runner).\n"
-        "2. Make sure Python 3.11+ is installed.\n"
-        "3. Double-click runner\\Start_Outreach.bat.\n\n"
-        "First run installs Playwright + Chromium automatically and opens Chrome\n"
-        "so you can log into LinkedIn once. Keep runner_config.json private —\n"
-        "it contains your personal runner token.\n"
+        "STEP 1: Unzip this folder anywhere (e.g. Desktop/JobHunter-Runner).\n"
+        "STEP 2: Make sure Python 3.10+ is installed (https://www.python.org/downloads/).\n"
+        "STEP 3: Start the runner:\n\n"
+        "  Windows:\n"
+        "    Double-click  runner\\Start_Outreach.bat\n\n"
+        "  macOS:\n"
+        "    1. Open the Terminal app (Cmd + Space -> type Terminal).\n"
+        "    2. Type:  bash   (with a space after bash)\n"
+        "    3. Drag  runner/Start_Outreach.command  into the Terminal window.\n"
+        "    4. Press Enter.\n"
+        "    (Dragging into Terminal avoids the macOS 'unidentified developer' block.)\n\n"
+        "First run automatically installs Playwright + Chromium (~1-2 minutes)\n"
+        "and opens Chrome so you can sign into LinkedIn once.\n\n"
+        "Keep runner_config.json private — it contains your personal runner token.\n"
     )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -384,7 +393,16 @@ def download_runner_package(request: Request, db: Session = Depends(get_db)):
         zf.writestr("README.txt", readme)
         for rel in files_to_include:
             full = BASE_DIR / rel
-            if full.exists():
+            if not full.exists():
+                continue
+            if rel.endswith(".command"):
+                # Normalize to LF line endings and mark executable (0755) for macOS
+                data = full.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
+                zi = zipfile.ZipInfo(rel)
+                zi.compress_type = zipfile.ZIP_DEFLATED
+                zi.external_attr = 0o100755 << 16
+                zf.writestr(zi, data)
+            else:
                 zf.write(full, arcname=rel)
     return Response(
         content=buf.getvalue(),
@@ -471,6 +489,14 @@ async def consult_upload_resume(
         text = extract_resume_text(str(dest))
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"Could not read PDF: {e}"}, status_code=400)
+    if len(text.strip()) < 20:
+        return JSONResponse(
+            {
+                "ok": False,
+                "error": "We couldn't extract text from this PDF (it may be a scanned image). Upload a text-based PDF or just type your background in the chat.",
+            },
+            status_code=400,
+        )
     user.profile.resume_pdf_path = str(dest)
     user.profile.resume_text = text
     db.commit()

@@ -39,6 +39,19 @@
 
   <div id="refreshStatus" class="hidden rounded-xl bg-neutral-800 border border-neutral-700 px-4 py-2.5 text-xs text-neutral-200"></div>
 
+  {% if onboarding_completed and profile.enable_linkedin_outreach %}
+  <details class="rounded-2xl bg-neutral-800 border border-neutral-700 p-4 text-xs text-neutral-300">
+    <summary class="cursor-pointer font-medium text-white select-none">How to run the downloaded Auto-LinkedIn Runner (Windows &amp; Mac)</summary>
+    <ol class="mt-3 list-decimal list-inside space-y-1.5 text-neutral-300">
+      <li>Click <strong>Download Runner (.zip)</strong> above and unzip it (e.g. to your Desktop).</li>
+      <li>Make sure <strong>Python 3.10+</strong> is installed (<a href="https://www.python.org/downloads/" target="_blank" class="underline text-neutral-200 hover:text-white">python.org/downloads</a>).</li>
+      <li><strong>Windows:</strong> Double-click <code class="text-neutral-100">runner\Start_Outreach.bat</code>.</li>
+      <li><strong>Mac:</strong> Open <strong>Terminal</strong> (Cmd + Space → Terminal), type <code class="text-neutral-100">bash </code> (with a space), drag <code class="text-neutral-100">runner/Start_Outreach.command</code> into the window, and press Enter.</li>
+      <li>First run installs Playwright + Chromium automatically (~1–2 min) and opens Chrome so you can log into LinkedIn once.</li>
+    </ol>
+  </details>
+  {% endif %}
+
   <div class="grid sm:grid-cols-3 gap-4">
     <div class="bg-neutral-800 border border-neutral-700 rounded-xl p-4">
       <div class="text-xs text-neutral-400">Queued Matches</div>
